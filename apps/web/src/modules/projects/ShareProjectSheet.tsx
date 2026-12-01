@@ -81,7 +81,21 @@ export function ShareProjectSheet({ project, sections, open, onClose }: SharePro
         ) : (
           <div className="flex flex-col gap-5 pt-1">
             <div className="flex items-start gap-1 rounded-xl border border-line px-3 py-3">
-              <Checkbox checked={settings.enabled} onChange={() => void save({ enabled: !settings.enabled })} disabled={saving} label="Turn on public link" />
+              <Checkbox
+                checked={settings.enabled}
+                onChange={() => {
+                  const turningOn = !settings.enabled;
+                  // Enabling with nothing checked leaves guests an empty page — publish every
+                  // current scope/revision unless the editor already picked a subset.
+                  if (turningOn && settings.publicSectionUuids.length === 0 && ordered.length > 0) {
+                    void save({ enabled: true, publicSectionUuids: ordered.map((section) => section.uuid) });
+                    return;
+                  }
+                  void save({ enabled: turningOn });
+                }}
+                disabled={saving}
+                label="Turn on public link"
+              />
               <span className="min-w-0 pt-2">
                 <span className="block text-sm font-medium text-ink">Anyone with the link</span>
                 <span className="mt-0.5 block text-xs text-ink-muted">No sign-in. They see the list and tick Client. They cannot open a task.</span>
@@ -105,7 +119,7 @@ export function ShareProjectSheet({ project, sections, open, onClose }: SharePro
 
             <div>
               <p className="text-xs font-medium text-ink-muted">Visible scopes and revisions</p>
-              <p className="mt-1 text-xs text-ink-faint">Unchecked items stay private. Nothing is shown until you pick at least one.</p>
+              <p className="mt-1 text-xs text-ink-faint">Turning the link on selects every scope. Uncheck any that should stay private.</p>
               {ordered.length === 0 ? (
                 <p className="mt-3 text-sm text-ink-faint">Add a scope or revision first.</p>
               ) : (

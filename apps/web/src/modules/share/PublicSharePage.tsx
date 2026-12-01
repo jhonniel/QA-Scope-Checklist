@@ -11,6 +11,7 @@ import { PhaseGroupHeader } from "@/modules/projects/PhaseGroupHeader";
 import { resolvePhaseTone } from "@/modules/projects/phaseTone";
 import { ProjectStatusBadge } from "@/modules/projects/ProjectStatusBadge";
 import { ChecklistSectionCard } from "@/modules/checklist/ChecklistSectionCard";
+import { ProgressChartPreview } from "@/modules/export/ProgressChartPreview";
 import { FormAlert } from "@/modules/auth/AuthLayout";
 
 const GUEST_NAME_KEY = "scope-public-guest-name";
@@ -72,6 +73,16 @@ export function PublicSharePage() {
       map.set(task.sectionUuid, list);
     }
     return map;
+  }, [snapshot]);
+  const scopeTasks = useMemo(() => {
+    if (!snapshot) return [];
+    const scopeIds = new Set(snapshot.sections.filter((section) => section.kind === "scope").map((section) => section.uuid));
+    return snapshot.tasks.filter((task) => scopeIds.has(task.sectionUuid));
+  }, [snapshot]);
+  const revisionTasks = useMemo(() => {
+    if (!snapshot) return [];
+    const revisionIds = new Set(snapshot.sections.filter((section) => section.kind === "revision").map((section) => section.uuid));
+    return snapshot.tasks.filter((task) => revisionIds.has(task.sectionUuid));
   }, [snapshot]);
 
   const applyTask = useCallback((saved: Task) => {
@@ -147,6 +158,13 @@ export function PublicSharePage() {
               </div>
               <ProgressBar value={snapshot.project.stats.completionPercent} label="Project completion" />
             </Card>
+
+            {(scopeTasks.length > 0 || revisionTasks.length > 0) && (
+              <Card className="mt-5 px-5 pb-4 pt-2">
+                {scopeTasks.length > 0 && <ProgressChartPreview tasks={scopeTasks} title="Progress" />}
+                {revisionTasks.length > 0 && <ProgressChartPreview tasks={revisionTasks} title="Revision progress" />}
+              </Card>
+            )}
 
             <div className="mt-5 rounded-2xl border border-line bg-surface px-4 py-3">
               <Input

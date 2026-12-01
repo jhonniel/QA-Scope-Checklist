@@ -64,6 +64,7 @@ export class ShareService {
 
       let token = project.share_token ?? null;
       let enabled = toBool(project.share_enabled);
+      const wasEnabled = enabled;
       if (input.enabled !== undefined) enabled = input.enabled;
       if (enabled && !token) token = randomUUID();
       if (input.rotateToken) token = randomUUID();
@@ -73,9 +74,18 @@ export class ShareService {
         shareToken: token,
       });
 
-      if (input.publicSectionUuids !== undefined) {
-        const ids = await repos.sections.idsForUuids(project.id, input.publicSectionUuids);
-        if (ids.length !== input.publicSectionUuids.length) {
+      const sections = await repos.sections.listByProject(project.id);
+      let publicSectionUuids = input.publicSectionUuids;
+      // First time the link is turned on with no visibility list: publish every live
+      // scope/revision so the shared page is not empty by accident.
+      if (publicSectionUuids === undefined && enabled && !wasEnabled) {
+        const alreadyPublic = sections.some((section) => toBool(section.public_visible));
+        if (!alreadyPublic) publicSectionUuids = sections.map((section) => section.uuid);
+      }
+
+      if (publicSectionUuids !== undefined) {
+        const ids = await repos.sections.idsForUuids(project.id, publicSectionUuids);
+        if (ids.length !== publicSectionUuids.length) {
           throw new ValidationError([{ field: "publicSectionUuids", message: "Every selected scope must belong to this project." }]);
         }
         await repos.sections.setPublicVisible(project.id, ids);
@@ -99,8 +109,7 @@ export class ShareService {
         });
       }
 
-      const sections = await repos.sections.listByProject(project.id);
-      return this.toSettings(updated, sections);
+      return this.toSettings(updated, await repos.sections.listByProject(project.id));
     });
   }
 

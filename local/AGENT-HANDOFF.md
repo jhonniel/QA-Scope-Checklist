@@ -4,7 +4,7 @@ Short current-state brief for the next agent. No secrets.
 
 ## Status
 
-Idle — export 503 fixed on iscope (Default template seeded); ensureDefault + project-name-500 still local only
+Idle — public share progress charts added locally; not deployed
 
 ## Last updated
 
@@ -12,13 +12,12 @@ Idle — export 503 fixed on iscope (Default template seeded); ensureDefault + p
 
 ## Where we left off
 
-Production `export_templates` was empty (dev seeder never runs there), so `POST /exports` returned 503 `export_unavailable`. Inserted the Default row on iscope (`7e7e0000-0000-4000-8000-000000000001`); live export now returns 200 DOCX. Local code also has `ExportTemplateRepository.ensureDefault()` so empty installs self-heal — **not committed/pushed/redeployed yet**. Project name 500 + migration `0017` also still local-only.
+Public share page now shows the same progress pie charts as export (`ProgressChartPreview`: scope + revision). Still local only. Also pending ship: share auto-publish-on-enable, ensureDefault/export seed, project name 500 + 0017. CRMS on iscope already has one scope public.
 
 ## Do next / Continue from here
 
-- When user asks to ship: commit local changes (project name 500 + `ensureDefault` + export empty-table test + handoff/memory), push `dev`, then on iscope: `git pull`, `npm run build`, `pm2 restart qa-scope-api` (migration 0017 runs on boot).
+- When user asks to ship: commit pending local work, push `dev`, then iscope `git pull` + `npm run build` + `pm2 restart qa-scope-api`.
 - Do not `db:fresh`.
-- Template already present on iscope; redeploy is for durability + name-length, not to unstick export.
 
 ## Blockers / errors
 
@@ -26,7 +25,7 @@ _None._
 
 ## Last issue fixed
 
-Checklist export on iscope returned 503 because `export_templates` had 0 rows. Seeded Default; verified `POST …/exports` → 200 DOCX (`x-export-template: Default`).
+Public share page had no progress graphs — added `ProgressChartPreview` for shared scope and revision tasks.
 
 ## Key context
 
@@ -50,12 +49,14 @@ Checklist export on iscope returned 503 because `export_templates` had 0 rows. S
 
 ## Session scratch
 
-- Export fix files: `ExportTemplateRepository.ensureDefault`, `ExportService` list/export call it, `apps/api/test/export.test.ts` empty-table case.
-- Default template UUID: `7e7e0000-0000-4000-8000-000000000001`.
-- Share: `ShareService` / `ShareController`; web `ShareProjectSheet`, `PublicSharePage`; migration `0016_add_project_share.sql`.
+- Prod project fixed: `8be28854-29bd-4695-9d58-becff50edf6c` (CRMS).
+- Share auto-publish: `ShareService.update`, `ShareProjectSheet`, `apps/api/test/share.test.ts`.
+- Export: Default template uuid `7e7e0000-0000-4000-8000-000000000001`; `ensureDefault` local.
 
 ## Recent handoff history
 
+- 2026-12-01: Public share progress pie charts (scope + revision) via `ProgressChartPreview`.
+- 2026-12-01: Public share empty — no `public_visible` scopes; fixed CRMS on iscope; auto-publish on enable locally.
 - 2026-12-01: Export 503 on iscope — empty `export_templates`; seeded Default; ensureDefault coded locally.
 - 2026-12-01: Project name max raised to 500; migration 0017.
 - 2026-11-17: iscope old UI — pulled, rebuilt dist, PM2 restart; `index-DriRlSrK.js`.

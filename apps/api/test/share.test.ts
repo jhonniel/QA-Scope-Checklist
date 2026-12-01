@@ -37,14 +37,19 @@ describe("public project share", () => {
     openTaskUuid = open.uuid;
     clientCheckedTaskUuid = ticked.uuid;
 
+    const auto = data(await daniel.patch(`/projects/${PROJECTS.portal}/share`, { enabled: true }));
+    assert.equal(auto.enabled, true);
+    assert.equal(typeof auto.token, "string");
+    assert.ok(auto.publicSectionUuids.includes(migrationUuid));
+    assert.ok(auto.publicSectionUuids.includes(lookupUuid));
+    assert.equal(auto.publicSectionUuids.length, sections.length);
+
     const updated = data(
       await daniel.patch(`/projects/${PROJECTS.portal}/share`, {
-        enabled: true,
         publicSectionUuids: [migrationUuid],
       }),
     );
     assert.equal(updated.enabled, true);
-    assert.equal(typeof updated.token, "string");
     assert.deepEqual(updated.publicSectionUuids, [migrationUuid]);
     token = updated.token;
   });
