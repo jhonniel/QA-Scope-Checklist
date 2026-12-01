@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { CheckSquare } from "lucide-react";
 import { groupSectionsByPhase, type PublicShareSnapshot, type Task, type TaskCheckSide } from "@scope/contracts";
 import { routes } from "@/app/routes";
@@ -35,7 +35,6 @@ function writeGuestName(name: string): void {
 /** Unauthenticated project view: selected scopes, full tasks, Client ticks only. */
 export function PublicSharePage() {
   const { token = "" } = useParams();
-  const location = useLocation();
   const [snapshot, setSnapshot] = useState<PublicShareSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guestName, setGuestName] = useState(readGuestName);
@@ -112,15 +111,12 @@ export function PublicSharePage() {
   return (
     <div className="min-h-dvh bg-canvas">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
           <Link to={routes.home()} className="flex items-center gap-2.5">
             <span className="flex size-8 items-center justify-center rounded-xl bg-accent text-accent-fg" aria-hidden>
               <CheckSquare className="size-4" strokeWidth={2.5} />
             </span>
             <span className="text-sm font-semibold tracking-tight text-ink">Scope Checklist</span>
-          </Link>
-          <Link to={routes.login(location.pathname)} className="text-xs font-medium text-ink-muted hover:text-ink">
-            Sign in
           </Link>
         </div>
       </header>
