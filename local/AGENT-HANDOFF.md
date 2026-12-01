@@ -4,21 +4,21 @@ Short current-state brief for the next agent. No secrets.
 
 ## Status
 
-Idle — local production dist built for deploy
+Idle — export 503 fixed on iscope (Default template seeded); ensureDefault + project-name-500 still local only
 
 ## Last updated
 
-2026-11-06
+2026-12-01
 
 ## Where we left off
 
-`git pull` on the host was not enough: live app is PM2 `qa-scope-api` inside `laradock-workspace-1` serving `/var/www/QA-Scope-Checklist` (`/home/QA-Scope-Checklist`). Rebuilt `npm run build`, `pm2 restart qa-scope-api`. `[db] Applying 0016_add_project_share.sql` then listening. Local uncommitted: `security.ts` HeaderRequest + `unit.test.ts` get() return type (copied onto the server so tsc could build). Not committed.
+Production `export_templates` was empty (dev seeder never runs there), so `POST /exports` returned 503 `export_unavailable`. Inserted the Default row on iscope (`7e7e0000-0000-4000-8000-000000000001`); live export now returns 200 DOCX. Local code also has `ExportTemplateRepository.ensureDefault()` so empty installs self-heal — **not committed/pushed/redeployed yet**. Project name 500 + migration `0017` also still local-only.
 
 ## Do next / Continue from here
 
-- Hard-refresh iscope (Ctrl+F5). Confirm Share project + task descriptions.
-- Commit the `requestPublicOrigin` type fix when they ask (`apps/api/src/http/middleware/security.ts`, `apps/api/test/unit.test.ts`).
-- Do not `db:fresh`. Next prod update: pull in `/home/QA-Scope-Checklist`, `npm run build` in workspace, `pm2 restart qa-scope-api`.
+- When user asks to ship: commit local changes (project name 500 + `ensureDefault` + export empty-table test + handoff/memory), push `dev`, then on iscope: `git pull`, `npm run build`, `pm2 restart qa-scope-api` (migration 0017 runs on boot).
+- Do not `db:fresh`.
+- Template already present on iscope; redeploy is for durability + name-length, not to unstick export.
 
 ## Blockers / errors
 
@@ -26,7 +26,7 @@ _None._
 
 ## Last issue fixed
 
-Ran `npm run build`. Dist is at `apps/api/dist` and `apps/web/dist` (gitignored).
+Checklist export on iscope returned 503 because `export_templates` had 0 rows. Seeded Default; verified `POST …/exports` → 200 DOCX (`x-export-template: Default`).
 
 ## Key context
 
@@ -50,16 +50,15 @@ Ran `npm run build`. Dist is at `apps/api/dist` and `apps/web/dist` (gitignored)
 
 ## Session scratch
 
+- Export fix files: `ExportTemplateRepository.ensureDefault`, `ExportService` list/export call it, `apps/api/test/export.test.ts` empty-table case.
+- Default template UUID: `7e7e0000-0000-4000-8000-000000000001`.
 - Share: `ShareService` / `ShareController`; web `ShareProjectSheet`, `PublicSharePage`; migration `0016_add_project_share.sql`.
-- Shared fields: `apps/web/src/modules/checklist/SectionReferenceFields.tsx`
-- Add form: `AddSectionForm` in `apps/web/src/modules/projects/ProjectPage.tsx`
-- After-create panel: `apps/web/src/modules/checklist/SectionReferences.tsx`
-- API create: `ChecklistService.createSection` + `createSectionSchema.reference`
-- Mock: `buildSectionReference` in `apps/web/src/services/mock/mockApi.ts`
-- Typecheck passed. Targeted API/web tests for create-with-reference passed.
 
 ## Recent handoff history
 
+- 2026-12-01: Export 503 on iscope — empty `export_templates`; seeded Default; ensureDefault coded locally.
+- 2026-12-01: Project name max raised to 500; migration 0017.
+- 2026-11-17: iscope old UI — pulled, rebuilt dist, PM2 restart; `index-DriRlSrK.js`.
 - 2026-11-17: Local `npm run build` — API + web dist ready to copy for deploy.
 - 2026-11-06: Set status… moved right, next to Select tasks.
 - 2026-11-06: iscope rebuilt + PM2 restart; share migration 0016 applied.

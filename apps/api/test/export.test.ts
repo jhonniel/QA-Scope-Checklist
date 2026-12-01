@@ -58,6 +58,20 @@ describe("export", () => {
     assert.ok(!("definition" in templates[0]) && !("id" in templates[0]));
   });
 
+  it("creates the Default template when the table is empty", async () => {
+    await server.db.execute("DELETE FROM export_templates");
+    assert.equal(await server.db.queryOne("SELECT id FROM export_templates"), null);
+
+    const templates = data(await daniel.get("/export-templates"));
+    assert.equal(templates.length, 1);
+    assert.equal(templates[0].uuid, DEFAULT_TEMPLATE_UUID);
+    assert.equal(templates[0].isDefault, true);
+
+    const r = await daniel.post(`/projects/${PROJECTS.portal}/exports`, {});
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("x-export-template"), "Default");
+  });
+
   it("generates a DOCX for any member and logs the export", async () => {
     const r = await daniel.post(`/projects/${PROJECTS.portal}/exports`, {});
     assert.equal(r.status, 200);

@@ -249,6 +249,9 @@ export function groupSectionsByPhase<S extends { phaseUuid: Uuid | null; positio
 /** Scope / revision titles wrap in the editor. Keep in sync with `checklist_sections.title`. */
 export const SECTION_TITLE_MAX_LENGTH = 500;
 
+/** Project names in create / settings. Keep in sync with `projects.name`. */
+export const PROJECT_NAME_MAX_LENGTH = 500;
+
 export const SECTION_REFERENCE_KINDS = ["note", "link"] as const;
 export type SectionReferenceKind = (typeof SECTION_REFERENCE_KINDS)[number];
 

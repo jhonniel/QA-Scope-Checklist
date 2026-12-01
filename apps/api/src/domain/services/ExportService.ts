@@ -1,6 +1,6 @@
 import type { CreateExportInput, ExportTemplate, UserSummary } from "@scope/contracts";
 import type { Database } from "../../db/database.ts";
-import { DomainError, ValidationError } from "../errors.ts";
+import { ValidationError } from "../errors.ts";
 import { buildChecklistDocument, countItems, documentFileName } from "../export/document.ts";
 import type { DocumentGenerator, GeneratedFile } from "../export/DocumentGenerator.ts";
 import { parseTemplateDefinition } from "../export/template.ts";
@@ -35,7 +35,9 @@ export class ExportService {
   ) {}
 
   async listTemplates(): Promise<ExportTemplate[]> {
-    return (await repositories(this.db).exportTemplates.listAll()).map(toExportTemplate);
+    const repos = repositories(this.db);
+    await repos.exportTemplates.ensureDefault();
+    return (await repos.exportTemplates.listAll()).map(toExportTemplate);
   }
 
   /** Any member (viewers included) may export — it is a read of the checklist. */
@@ -43,10 +45,10 @@ export class ExportService {
     const { project: row } = await this.projects.requireViewable(actor, projectUuid);
     const repos = repositories(this.db);
 
-    const templateRow = input.templateUuid ? await repos.exportTemplates.findByUuid(input.templateUuid) : await repos.exportTemplates.findDefault();
+    let templateRow = input.templateUuid ? await repos.exportTemplates.findByUuid(input.templateUuid) : await repos.exportTemplates.findDefault();
+    if (!templateRow && !input.templateUuid) templateRow = await repos.exportTemplates.ensureDefault();
     if (!templateRow) {
-      if (input.templateUuid) throw new ValidationError([{ field: "templateUuid", message: "That document template does not exist." }]);
-      throw new DomainError(503, "export_unavailable", "No document template is configured. Please contact an administrator.");
+      throw new ValidationError([{ field: "templateUuid", message: "That document template does not exist." }]);
     }
 
     const [project, sectionRows, phases, tasks] = await Promise.all([

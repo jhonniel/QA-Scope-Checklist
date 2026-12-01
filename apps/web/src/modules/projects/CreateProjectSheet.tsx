@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
+import { PROJECT_NAME_MAX_LENGTH } from "@scope/contracts";
 import { routes } from "@/app/routes";
 import { BottomSheet, Button, Input, Textarea } from "@/design-system";
 import { useAppStore } from "@/store/useAppStore";
@@ -76,7 +77,16 @@ export function CreateProjectSheet({ open, onClose }: CreateProjectSheetProps) {
       }
     >
       <form id="create-project-form" onSubmit={submit} className="flex flex-col gap-4 pt-1" noValidate>
-        <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Treasury Payment Gateway" required data-autofocus error={error && !name.trim() ? error : undefined} />
+        <Input
+          label="Name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Treasury Payment Gateway"
+          maxLength={PROJECT_NAME_MAX_LENGTH}
+          required
+          data-autofocus
+          error={error && !name.trim() ? error : undefined}
+        />
         <Textarea label="Description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What is in scope?" />
         <div className="grid grid-cols-2 gap-3">
           <Input label="Start date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />

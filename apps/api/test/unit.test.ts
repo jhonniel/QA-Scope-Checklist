@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inflateSync } from "node:zlib";
-import { PRODUCTIVITY_WEIGHTS, SECTION_TITLE_MAX_LENGTH, groupSectionsByPhase, normalizeHttpUrl, parseProductivityWeights, productivityBucket, productivityScore, revisionAsOf, sectionReferenceSummary, type ChecklistSection, type Phase, type Project, type Task, type UserSummary } from "@scope/contracts";
+import { PRODUCTIVITY_WEIGHTS, PROJECT_NAME_MAX_LENGTH, SECTION_TITLE_MAX_LENGTH, groupSectionsByPhase, normalizeHttpUrl, parseProductivityWeights, productivityBucket, productivityScore, revisionAsOf, sectionReferenceSummary, type ChecklistSection, type Phase, type Project, type Task, type UserSummary } from "@scope/contracts";
 import { renderSql } from "../src/db/migrator.ts";
 import { fromSqlDateTime, splitStatements, toPositionalPlaceholders, toSqlDateTime } from "../src/db/database.ts";
 import { withReturningId } from "../src/db/drivers/postgres.ts";
@@ -14,7 +14,7 @@ import { pngSize } from "../src/domain/export/DocumentGenerator.ts";
 import { DEFAULT_TEMPLATE_DEFINITION, parseTemplateDefinition } from "../src/domain/export/template.ts";
 import { signInBlockError, signInBlockReason } from "../src/domain/accountAccess.ts";
 import { generateToken, hashPassword, hashToken, verifyPassword } from "../src/domain/services/password.ts";
-import { bulkUpdateTaskStatusSchema, createExportSchema, createSectionReferenceSchema, createSectionSchema, parse, publicClientCheckSchema, registerSchema, updateProjectShareSchema, updateTaskSchema } from "../src/http/validate.ts";
+import { bulkUpdateTaskStatusSchema, createExportSchema, createProjectSchema, createSectionReferenceSchema, createSectionSchema, parse, publicClientCheckSchema, registerSchema, updateProjectShareSchema, updateTaskSchema } from "../src/http/validate.ts";
 
 describe("account access", () => {
   it("blocks disabled accounts before pending ones", () => {
@@ -94,6 +94,13 @@ describe("migration SQL rendering", () => {
     const sql = "{{WIDEN_SECTION_TITLE}};";
     assert.match(renderSql(sql, "postgres"), /ALTER COLUMN title TYPE VARCHAR\(500\)/);
     assert.match(renderSql(sql, "mysql"), /MODIFY COLUMN title VARCHAR\(500\) NOT NULL/);
+    assert.match(renderSql(sql, "sqlite"), /SELECT 1/);
+  });
+
+  it("widens project names per dialect", () => {
+    const sql = "{{WIDEN_PROJECT_NAME}};";
+    assert.match(renderSql(sql, "postgres"), /ALTER COLUMN name TYPE VARCHAR\(500\)/);
+    assert.match(renderSql(sql, "mysql"), /MODIFY COLUMN name VARCHAR\(500\) NOT NULL/);
     assert.match(renderSql(sql, "sqlite"), /SELECT 1/);
   });
 });
@@ -314,6 +321,18 @@ describe("request validation", () => {
     } catch (error) {
       assert.ok(error instanceof ValidationError);
       assert.deepEqual(error.fields, [{ field: "title", message: `Use at most ${SECTION_TITLE_MAX_LENGTH} characters.` }]);
+    }
+  });
+
+  it("accepts a long project name and rejects one over the limit", () => {
+    const name = "x".repeat(PROJECT_NAME_MAX_LENGTH);
+    assert.equal(parse(createProjectSchema, { name }).name.length, PROJECT_NAME_MAX_LENGTH);
+    try {
+      parse(createProjectSchema, { name: `${name}y` });
+      assert.fail("should throw");
+    } catch (error) {
+      assert.ok(error instanceof ValidationError);
+      assert.deepEqual(error.fields, [{ field: "name", message: `Use at most ${PROJECT_NAME_MAX_LENGTH} characters.` }]);
     }
   });
 

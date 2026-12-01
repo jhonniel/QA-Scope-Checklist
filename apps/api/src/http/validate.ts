@@ -7,6 +7,7 @@ import {
   SECTION_LINK_TITLE_MAX_LENGTH,
   SECTION_NOTE_MAX_LENGTH,
   SECTION_REFERENCE_KINDS,
+  PROJECT_NAME_MAX_LENGTH,
   SECTION_TITLE_MAX_LENGTH,
   TASK_STATUSES,
   type ActivityType,
@@ -82,7 +83,11 @@ export const adminSetPasswordSchema = z.object({ password }).strict();
 // ---- projects & checklists -------------------------------------------------
 
 export const createProjectSchema = z.object({
-  name: z.string().trim().min(2, { error: "Enter a project name." }).max(160),
+  name: z
+    .string()
+    .trim()
+    .min(2, { error: "Enter a project name." })
+    .max(PROJECT_NAME_MAX_LENGTH, { error: `Use at most ${PROJECT_NAME_MAX_LENGTH} characters.` }),
   description: z.string().trim().max(2000).optional(),
   startDate: nullableDate.optional(),
   deadline: nullableDate.optional(),
@@ -92,7 +97,12 @@ const projectStatus = z.enum(["active", "completed", "archived"]);
 
 export const updateProjectSchema = z
   .object({
-    name: z.string().trim().min(2, { error: "Enter a project name." }).max(160).optional(),
+    name: z
+      .string()
+      .trim()
+      .min(2, { error: "Enter a project name." })
+      .max(PROJECT_NAME_MAX_LENGTH, { error: `Use at most ${PROJECT_NAME_MAX_LENGTH} characters.` })
+      .optional(),
     description: z.string().trim().max(2000).optional(),
     startDate: nullableDate.optional(),
     deadline: nullableDate.optional(),

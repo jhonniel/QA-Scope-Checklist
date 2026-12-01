@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { Trash2 } from "lucide-react";
-import type { Project, ProjectStatus, UpdateProjectInput } from "@scope/contracts";
+import { PROJECT_NAME_MAX_LENGTH, type Project, type ProjectStatus, type UpdateProjectInput } from "@scope/contracts";
 import { routes } from "@/app/routes";
 import { BottomSheet, Button, ConfirmDialog, Input, SegmentedControl, Textarea } from "@/design-system";
 import { FormAlert } from "@/modules/auth/AuthLayout";
@@ -114,6 +114,7 @@ export function EditProjectSheet({ project, open, onClose, canManage }: EditProj
               setName(e.target.value);
               clearField("name");
             }}
+            maxLength={PROJECT_NAME_MAX_LENGTH}
             required
             data-autofocus
             error={fieldErrors.name ?? (error && name.trim().length < 2 ? error : undefined)}
