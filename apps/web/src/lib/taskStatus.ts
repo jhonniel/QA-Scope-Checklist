@@ -1,4 +1,12 @@
-import { RESOLVED_TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskCheckSide, type TaskStatus } from "@scope/contracts";
+import {
+  RESOLVED_TASK_STATUSES,
+  TASK_STATUS_LABELS,
+  TASK_STATUSES,
+  type Task,
+  type TaskCheckSide,
+  type TaskRemarkOption,
+  type TaskStatus,
+} from "@scope/contracts";
 
 export interface TaskStatusMeta {
   label: string;
@@ -30,11 +38,35 @@ export const CHECK_SIDE_LABEL: Record<TaskCheckSide, string> = {
   client: "Client",
 };
 
-export function statusLabel(status: TaskStatus): string {
-  return TASK_STATUS_META[status].label;
+const CUSTOM_CHIP = "bg-[#ededf0] text-[#2a2a30]";
+
+/** Resolve built-in or admin-created remark presentation. */
+export function remarkMeta(code: string, remarks?: TaskRemarkOption[] | null): TaskStatusMeta {
+  if ((TASK_STATUSES as readonly string[]).includes(code)) {
+    return TASK_STATUS_META[code as TaskStatus];
+  }
+  const custom = remarks?.find((remark) => remark.code === code);
+  if (custom) return { label: custom.label, color: custom.color, chip: CUSTOM_CHIP };
+  return { label: code, color: "#5b5b64", chip: CUSTOM_CHIP };
+}
+
+export function statusLabel(status: string, remarks?: TaskRemarkOption[] | null): string {
+  return remarkMeta(status, remarks).label;
+}
+
+/** Built-in system options when the remarks catalogue has not loaded yet. */
+export function systemRemarkOptions(): TaskRemarkOption[] {
+  return TASK_STATUSES.map((code) => ({
+    code,
+    label: TASK_STATUS_LABELS[code],
+    color: TASK_STATUS_META[code].color,
+    isSystem: true,
+    isResolved: (RESOLVED_TASK_STATUSES as readonly string[]).includes(code),
+    uuid: null,
+  }));
 }
 
 /** Resolved tasks count toward progress and appear under the "Done" filter. */
 export function isResolved(task: Pick<Task, "status">): boolean {
-  return RESOLVED_TASK_STATUSES.includes(task.status);
+  return (RESOLVED_TASK_STATUSES as readonly string[]).includes(task.status);
 }

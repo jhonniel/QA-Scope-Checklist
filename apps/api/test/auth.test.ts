@@ -100,7 +100,7 @@ describe("auth", () => {
     const bad = await c.call("POST", "/projects", "{not json", { "Content-Type": "application/json" });
     assert.equal(bad.status, 400);
     assert.equal(errorCode(bad), "bad_request");
-    const huge = await c.post("/projects", { name: "x".repeat(300_000) });
+    const huge = await c.post("/projects", { name: "x".repeat(2_100_000) });
     assert.equal(huge.status, 413);
   });
 

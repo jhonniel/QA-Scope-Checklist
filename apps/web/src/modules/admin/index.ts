@@ -6,3 +6,4 @@ export { AdminProjectsPage } from "./AdminProjectsPage";
 export { AdminAuditPage } from "./AdminAuditPage";
 export { AdminProductivityPage } from "./AdminProductivityPage";
 export { AdminErrorsPage } from "./AdminErrorsPage";
+export { AdminRemarksPage } from "./AdminRemarksPage";

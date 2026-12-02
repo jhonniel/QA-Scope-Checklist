@@ -7,6 +7,8 @@ import { isResolved, statusLabel } from "@/lib/taskStatus";
 import { Checkbox, MemberAvatar } from "@/design-system";
 import { CheckPair } from "./CheckPair";
 import { TaskStatusBadge } from "./TaskStatusBadge";
+import { TrackStatusBadge } from "./TrackStatusBadge";
+import { useTaskRemarks } from "./useTaskRemarks";
 
 export interface TaskRowProps {
   task: Task;
@@ -33,9 +35,13 @@ export interface TaskRowProps {
  * [Checked by: Dev | Client]  Item description …  [Remarks status]  [bulk pick]
  */
 export const TaskRow = memo(function TaskRow({ task, onToggleCheck, onOpen, onDragHandlePointerDown, selected, picked, onTogglePicked, context, readOnly, allowClientCheck, className }: TaskRowProps) {
+  const { remarks } = useTaskRemarks();
   const resolved = isResolved(task);
   const overdue = !resolved && isOverdue(task.dueDate);
-  const hasMeta = task.dueDate || task.commentCount > 0 || task.priority === "high" || context;
+  const showTrack =
+    !readOnly &&
+    (task.backend.status || task.backend.assigned || task.backend.assignee || task.frontend.status || task.frontend.assigned || task.frontend.assignee);
+  const hasMeta = task.dueDate || task.commentCount > 0 || task.priority === "high" || context || showTrack;
   const openable = !!onOpen;
 
   return (
@@ -53,7 +59,7 @@ export const TaskRow = memo(function TaskRow({ task, onToggleCheck, onOpen, onDr
             }
           : undefined
       }
-      aria-label={openable ? `${task.title}, ${statusLabel(task.status)}` : undefined}
+      aria-label={openable ? `${task.title}, ${statusLabel(task.status, remarks)}` : undefined}
       className={cn(
         "group relative flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors",
         openable && "hover:bg-surface-muted focus-visible:bg-surface-muted active:bg-surface-sunken",
@@ -82,14 +88,14 @@ export const TaskRow = memo(function TaskRow({ task, onToggleCheck, onOpen, onDr
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
           <p className={cn("min-w-0 flex-1 text-sm leading-5 text-ink transition-colors", resolved && "text-ink-muted")}>{task.title}</p>
-          <TaskStatusBadge status={task.status} className="hidden sm:inline-flex" />
+          <TaskStatusBadge status={task.status} remarks={remarks} className="hidden sm:inline-flex" />
         </div>
         {task.description && (
           <p className="mt-1 text-xs leading-relaxed whitespace-pre-wrap text-ink-muted">{task.description}</p>
         )}
         {/* Below `sm` the status chip moves down here, so this line always exists on phones. */}
         <div className={cn("mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted", !hasMeta && "sm:hidden")}>
-          <TaskStatusBadge status={task.status} className="sm:hidden" />
+          <TaskStatusBadge status={task.status} remarks={remarks} className="sm:hidden" />
           {context && <span className="truncate text-ink-faint">{context}</span>}
           {task.dueDate && (
             <span className={cn("inline-flex items-center gap-1 tabular", overdue && "font-medium text-danger")}>
@@ -102,6 +108,28 @@ export const TaskRow = memo(function TaskRow({ task, onToggleCheck, onOpen, onDr
             <span className="inline-flex items-center gap-1 tabular">
               <MessageSquare className="size-3.5" aria-hidden />
               {task.commentCount}
+            </span>
+          )}
+          {showTrack && (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              {(task.backend.status || task.backend.assigned || task.backend.assignee) && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-faint">BE</span>
+                  <TrackStatusBadge status={task.backend.status} />
+                  {(task.backend.assigned || task.backend.assignee?.name) && (
+                    <span className="text-ink-muted">{task.backend.assignee?.name ?? task.backend.assigned}</span>
+                  )}
+                </span>
+              )}
+              {(task.frontend.status || task.frontend.assigned || task.frontend.assignee) && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-faint">FE</span>
+                  <TrackStatusBadge status={task.frontend.status} />
+                  {(task.frontend.assigned || task.frontend.assignee?.name) && (
+                    <span className="text-ink-muted">{task.frontend.assignee?.name ?? task.frontend.assigned}</span>
+                  )}
+                </span>
+              )}
             </span>
           )}
         </div>

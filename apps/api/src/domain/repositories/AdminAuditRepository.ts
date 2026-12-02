@@ -13,7 +13,15 @@ const SELECT = `
 export class AdminAuditRepository {
   constructor(private readonly db: Queryable) {}
 
-  async record(input: { actorId: number; action: AdminAuditAction; targetType: "user" | "project"; targetUuid: string; subject: string; meta?: Record<string, unknown> | null; createdAt?: string }): Promise<void> {
+  async record(input: {
+    actorId: number;
+    action: AdminAuditAction;
+    targetType: "user" | "project" | "remark";
+    targetUuid: string;
+    subject: string;
+    meta?: Record<string, unknown> | null;
+    createdAt?: string;
+  }): Promise<void> {
     await this.db.execute("INSERT INTO admin_audit_logs (uuid, actor_id, action, target_type, target_uuid, subject, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
       randomUUID(),
       input.actorId,

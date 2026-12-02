@@ -4,19 +4,19 @@ Short current-state brief for the next agent. No secrets.
 
 ## Status
 
-Idle — public share Sign in hidden locally; not deployed
+Idle — Backend/Frontend track + CSV import done locally; not committed/deployed
 
 ## Last updated
 
-2026-12-01
+2026-12-02
 
 ## Where we left off
 
-Removed the Sign in link from `PublicSharePage` header (guests on `/s/:token` no longer see it). Local only — needs commit/push + iscope build/restart. Project name 500 already live on iscope (migration 0017).
+Tasks have an internal **Backend / Frontend** track (assigned + status), members-only — stripped on public share. Statuses: Pending, Done, In Development, For QA, ONHOLD, Backlog. Assigned is free text and/or a project member. Migration `0019_add_task_backend_frontend_track.sql`. CSV import reads Backend Assigned/Status + Frontend Assigned/Status. UI: task detail “Backend & Frontend” editors; list row shows BE/FE chips when signed in. Also still local: CSV project import + custom remarks (0018). Typecheck + import/share/checklist tests pass.
 
 ## Do next / Continue from here
 
-- When shipping: commit/push, then iscope `git pull` + `npm run build` + `pm2 restart qa-scope-api`.
+- When shipping: commit/push, iscope `git pull` + `npm run build` + `pm2 restart qa-scope-api` (migrations 0018–0019 on boot).
 - Do not `db:fresh`.
 
 ## Blockers / errors
@@ -25,7 +25,7 @@ _None._
 
 ## Last issue fixed
 
-Public share header showed Sign in — removed it for guest view.
+Backend/Frontend Assigned + Status on tasks (user-only, not public); CSV maps those columns; statuses match PO chips.
 
 ## Key context
 
@@ -34,9 +34,8 @@ Public share header showed Sign in — removed it for guest view.
 | Stack | React 19 + Vite web, Express 5 API, npm workspaces |
 | Auth | `AUTH_PROVIDER=session` (Clerk opt-in only) |
 | Dev | `npm run dev` → API `:4000/api`, web `:5173` |
-| Prod | iscope.poolreno.com (alias qac.poolreno.com) + PostgreSQL |
+| Prod | iscope.poolreno.com + PostgreSQL |
 | Public IDs | `uuid` only |
-| Section notes | `section_references`; create may send `reference` |
 
 ### Local seed logins (password for all)
 
@@ -49,15 +48,12 @@ Public share header showed Sign in — removed it for guest view.
 
 ## Session scratch
 
-- iscope: `/home/QA-Scope-Checklist` = container `/var/www/QA-Scope-Checklist`; PM2 `qa-scope-api`.
-- Project name: `PROJECT_NAME_MAX_LENGTH=500`, migration `0017_widen_project_name.sql`.
+- Track: `Task.backend` / `Task.frontend` (`TaskTrackSide`), `TRACK_SIDE_STATUSES`, migration 0019.
+- CSV import + custom remarks may still be unshipped with this.
 
 ## Recent handoff history
 
-- 2026-12-01: Public share — hide Sign in button.
-- 2026-12-01: iscope project name 160 — rebuilt + restarted; migration 0017 applied.
-- 2026-12-01: Public share progress pie charts (scope + revision) via `ProgressChartPreview`.
-- 2026-12-01: Public share empty — no `public_visible` scopes; fixed CRMS on iscope; auto-publish on enable locally.
-- 2026-12-01: Export 503 on iscope — empty `export_templates`; seeded Default; ensureDefault coded locally.
-- 2026-12-01: Project name max raised to 500; migration 0017.
-- 2026-11-17: iscope old UI — pulled, rebuilt dist, PM2 restart.
+- 2026-12-02: Backend/Frontend track on tasks (0019); members-only; CSV + UI.
+- 2026-12-02: PO checklist CSV → project import (API + New project From CSV UI).
+- 2026-12-02: Admin-only custom Remarks (migration 0018 + admin tab).
+- 2026-12-01: Public share — hide Sign in on iscope after rebuild.

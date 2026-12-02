@@ -1,4 +1,4 @@
-import { groupSectionsByPhase, type ChecklistSection, type Phase, type Project, type SectionKind, type SectionReferenceKind, type Task, type TaskStatus, type UserSummary } from "@scope/contracts";
+import { groupSectionsByPhase, type ChecklistSection, type Phase, type Project, type SectionKind, type SectionReferenceKind, type Task, type UserSummary } from "@scope/contracts";
 
 /**
  * The document model handed to a `DocumentGenerator`.
@@ -50,7 +50,7 @@ export interface DocumentReference {
 export interface DocumentItem {
   title: string;
   description: string | null;
-  status: TaskStatus;
+  status: string;
   developerCheck: DocumentCheck | null;
   clientCheck: DocumentCheck | null;
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { TaskPriority, TaskStatus } from "@scope/contracts";
+import type { TaskPriority, TrackSideStatus } from "@scope/contracts";
 import type { Queryable, SqlParam } from "../../db/database.ts";
 import { nowSql } from "../../db/database.ts";
 import { userSummaryColumns, type TaskRow } from "../models.ts";
@@ -8,21 +8,26 @@ const SELECT = `
   SELECT t.id, t.uuid, t.project_id, p.uuid AS project_uuid, t.section_id, s.uuid AS section_uuid,
          t.title, t.description, t.status, t.developer_checked_at, t.client_checked_at, t.client_checked_guest_name,
          t.due_date, t.priority, t.position, t.created_at, t.updated_at,
+         t.backend_assigned, t.backend_status, t.frontend_assigned, t.frontend_status,
          (SELECT COUNT(*) FROM task_comments c WHERE c.task_id = t.id AND c.deleted_at IS NULL) AS comment_count,
          ${userSummaryColumns("a", "a")},
          ${userSummaryColumns("d", "d")},
-         ${userSummaryColumns("c", "c")}
+         ${userSummaryColumns("c", "c")},
+         ${userSummaryColumns("ba", "ba")},
+         ${userSummaryColumns("fa", "fa")}
   FROM tasks t
   INNER JOIN projects p ON p.id = t.project_id
   INNER JOIN checklist_sections s ON s.id = t.section_id
   LEFT JOIN users a ON a.id = t.assignee_id
   LEFT JOIN users d ON d.id = t.developer_checked_by
-  LEFT JOIN users c ON c.id = t.client_checked_by`;
+  LEFT JOIN users c ON c.id = t.client_checked_by
+  LEFT JOIN users ba ON ba.id = t.backend_assignee_id
+  LEFT JOIN users fa ON fa.id = t.frontend_assignee_id`;
 
 export interface TaskPatch {
   title?: string;
   description?: string | null;
-  status?: TaskStatus;
+  status?: string;
   dueDate?: string | null;
   priority?: TaskPriority;
   assigneeId?: number | null;
@@ -30,6 +35,12 @@ export interface TaskPatch {
   position?: number;
   developerCheck?: { userId: number; at: string } | null;
   clientCheck?: { userId: number | null; guestName?: string | null; at: string } | null;
+  backendAssigned?: string | null;
+  backendAssigneeId?: number | null;
+  backendStatus?: TrackSideStatus | null;
+  frontendAssigned?: string | null;
+  frontendAssigneeId?: number | null;
+  frontendStatus?: TrackSideStatus | null;
 }
 
 export class TaskRepository {
@@ -66,7 +77,7 @@ export class TaskRepository {
     sectionId: number;
     title: string;
     description: string | null;
-    status?: TaskStatus;
+    status?: string;
     dueDate: string | null;
     priority: TaskPriority;
     assigneeId: number | null;
@@ -75,12 +86,21 @@ export class TaskRepository {
     createdAt?: string;
     developerCheck?: { userId: number; at: string } | null;
     clientCheck?: { userId: number; at: string } | null;
+    backendAssigned?: string | null;
+    backendAssigneeId?: number | null;
+    backendStatus?: TrackSideStatus | null;
+    frontendAssigned?: string | null;
+    frontendAssigneeId?: number | null;
+    frontendStatus?: TrackSideStatus | null;
   }): Promise<TaskRow> {
     const now = input.createdAt ?? nowSql();
     const result = await this.db.execute(
       `INSERT INTO tasks (uuid, project_id, section_id, title, description, status, developer_checked_by, developer_checked_at, client_checked_by, client_checked_at,
-                          due_date, priority, assignee_id, position, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                          due_date, priority, assignee_id, position,
+                          backend_assigned, backend_assignee_id, backend_status,
+                          frontend_assigned, frontend_assignee_id, frontend_status,
+                          created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.uuid ?? randomUUID(),
         input.projectId,
@@ -96,6 +116,12 @@ export class TaskRepository {
         input.priority,
         input.assigneeId,
         input.position,
+        input.backendAssigned?.trim() || null,
+        input.backendAssigneeId ?? null,
+        input.backendStatus ?? null,
+        input.frontendAssigned?.trim() || null,
+        input.frontendAssigneeId ?? null,
+        input.frontendStatus ?? null,
         now,
         now,
       ],
@@ -127,6 +153,12 @@ export class TaskRepository {
       set("client_checked_at", patch.clientCheck?.at ?? null);
       set("client_checked_guest_name", patch.clientCheck ? (patch.clientCheck.guestName ?? null) : null);
     }
+    if (patch.backendAssigned !== undefined) set("backend_assigned", patch.backendAssigned?.trim() || null);
+    if (patch.backendAssigneeId !== undefined) set("backend_assignee_id", patch.backendAssigneeId);
+    if (patch.backendStatus !== undefined) set("backend_status", patch.backendStatus);
+    if (patch.frontendAssigned !== undefined) set("frontend_assigned", patch.frontendAssigned?.trim() || null);
+    if (patch.frontendAssigneeId !== undefined) set("frontend_assignee_id", patch.frontendAssigneeId);
+    if (patch.frontendStatus !== undefined) set("frontend_status", patch.frontendStatus);
     set("updated_at", nowSql());
     params.push(id);
     await this.db.execute(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`, params);

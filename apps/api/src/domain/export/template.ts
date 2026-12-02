@@ -77,17 +77,17 @@ export interface ExportTemplateDefinition {
     /** Printed beside a finished revision's title, followed by the long date: "Revision as of July 17, 2026". */
     revisionAsOf: string;
   };
-  statusLabels: Record<TaskStatus, string>;
+  statusLabels: Record<string, string>;
   chart: {
     /** Whether the progress chart is offered at all; the user can still turn it off per export. */
     enabled: boolean;
     /** Rendered width of the pie in points. */
     sizePt: number;
     /** Slice colour per status (hex without `#`) — the same hues as the status dots in the web app. */
-    colors: Record<TaskStatus, string>;
+    colors: Record<string, string>;
   };
   /** Cell fill + text colour per status for the Remarks column (hex without `#`). */
-  statusColors: Record<TaskStatus, { fill: string; text: string }>;
+  statusColors: Record<string, { fill: string; text: string }>;
   checkbox: {
     /** Unicode code points (hex) and font for the checked / unchecked glyphs. */
     checkedCode: string;

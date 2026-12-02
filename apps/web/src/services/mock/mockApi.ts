@@ -30,6 +30,7 @@ import {
   type SectionReference,
   type Task,
   type TaskComment,
+  type TaskRemarkOption,
   type TaskStatus,
   type User,
   type UserSummary,
@@ -37,8 +38,9 @@ import {
 } from "@scope/contracts";
 import type { ScopeApi } from "@/services/api/types";
 import { ApiError } from "@/services/api/ApiError";
+import { parsePoChecklistCsv } from "@/lib/poChecklistCsv";
 import { computeStats } from "@/lib/stats";
-import { isResolved } from "@/lib/taskStatus";
+import { isResolved, systemRemarkOptions } from "@/lib/taskStatus";
 import { formatLongDate } from "@/lib/date";
 import * as seed from "./data";
 
@@ -78,6 +80,7 @@ const db = {
   passwords: new Map<Uuid, string>(),
   adminAudit: clone(seed.adminAudit),
   errorLogs: clone(seed.errorLogs),
+  customRemarks: [] as TaskRemarkOption[],
 };
 
 const shareByProject = new Map<Uuid, { enabled: boolean; token: string | null }>();
@@ -86,13 +89,43 @@ function redactUser(user: UserSummary): UserSummary {
   return { ...user, email: "" };
 }
 
+const emptyTrack = { assigned: null, assignee: null, status: null } as const;
+
 function redactTask(task: Task): Task {
   return {
     ...task,
     developerCheck: task.developerCheck ? { ...task.developerCheck, checkedBy: redactUser(task.developerCheck.checkedBy) } : null,
     clientCheck: task.clientCheck ? { ...task.clientCheck, checkedBy: redactUser(task.clientCheck.checkedBy) } : null,
     assignee: task.assignee ? redactUser(task.assignee) : null,
+    backend: { ...emptyTrack },
+    frontend: { ...emptyTrack },
   };
+}
+
+function memberSummary(userUuid: string | null | undefined) {
+  if (!userUuid) return null;
+  const user = db.users.find((u) => u.uuid === userUuid);
+  return user ? { uuid: user.uuid, name: user.name, email: user.email, avatarUrl: user.avatarUrl } : null;
+}
+
+function applyTrack(
+  task: Task,
+  side: "backend" | "frontend",
+  input: { assigned?: string | null; assigneeUuid?: string | null; status?: Task["backend"]["status"] },
+) {
+  if (input.assigned === undefined && input.assigneeUuid === undefined && input.status === undefined) return;
+  const track = { ...task[side] };
+  if (input.assigneeUuid !== undefined) {
+    track.assignee = memberSummary(input.assigneeUuid);
+    if (input.assigneeUuid && input.assigned === undefined) track.assigned = track.assignee?.name ?? null;
+    else if (!input.assigneeUuid && input.assigned === undefined) track.assigned = null;
+  }
+  if (input.assigned !== undefined) {
+    track.assigned = input.assigned?.trim() || null;
+    if (input.assigneeUuid === undefined) track.assignee = null;
+  }
+  if (input.status !== undefined) track.status = input.status;
+  task[side] = track;
 }
 
 function publicShareFor(project: Project): { enabled: boolean; token: string | null } {
@@ -611,6 +644,52 @@ export const mockApi: ScopeApi = {
     return clone(seed.exportTemplates);
   },
 
+  async listTaskRemarks() {
+    await wait(40);
+    requireUser();
+    return [...systemRemarkOptions(), ...clone(db.customRemarks)];
+  },
+
+  async adminCreateTaskRemark(input) {
+    await wait(80);
+    requireAdmin();
+    const label = input.label.trim().replace(/\s+/g, " ");
+    if (label.length < 2) throw validationError("label", "Enter a remark label.");
+    const color = (input.color ?? "#5b5b64").toLowerCase();
+    const base = `c_${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "remark"}`;
+    let code = base;
+    let n = 1;
+    while ((TASK_STATUSES as readonly string[]).includes(code) || db.customRemarks.some((r) => r.code === code)) {
+      code = `${base}_${n++}`;
+    }
+    const remark: TaskRemarkOption = { code, label, color, isSystem: false, isResolved: false, uuid: newUuid() };
+    db.customRemarks.push(remark);
+    audit("remark.created", "remark", remark.uuid!, remark.label, { code });
+    return clone(remark);
+  },
+
+  async adminUpdateTaskRemark(remarkUuid, input) {
+    await wait(80);
+    requireAdmin();
+    const remark = db.customRemarks.find((r) => r.uuid === remarkUuid);
+    if (!remark) throw new ApiError(404, "not_found", "Remark was not found.");
+    if (input.label !== undefined) remark.label = input.label.trim().replace(/\s+/g, " ");
+    if (input.color !== undefined) remark.color = input.color.toLowerCase();
+    return clone(remark);
+  },
+
+  async adminDeleteTaskRemark(remarkUuid) {
+    await wait(80);
+    requireAdmin();
+    const index = db.customRemarks.findIndex((r) => r.uuid === remarkUuid);
+    if (index < 0) throw new ApiError(404, "not_found", "Remark was not found.");
+    const remark = db.customRemarks[index];
+    if (db.tasks.some((t) => t.status === remark.code)) {
+      throw new ApiError(409, "conflict", "This remark is still used on one or more tasks. Change those tasks first.");
+    }
+    db.customRemarks.splice(index, 1);
+  },
+
   /**
    * The mock cannot build a real DOCX; it produces a plain-text rendition of
    * the same document model so the download flow (options → file → activity)
@@ -634,7 +713,7 @@ export const mockApi: ScopeApi = {
         lines.push(`${prefix}${index + 1}. ${section.title}${asOf ? ` · Revision as of ${formatLongDate(asOf)}` : ""}`);
         for (const task of db.tasks.filter((t) => t.sectionUuid === section.uuid).sort((a, b) => a.position - b.position)) {
           taskCount += 1;
-          lines.push(`  [${task.developerCheck ? "x" : " "}] [${task.clientCheck ? "x" : " "}] ${task.title} — ${TASK_STATUS_LABELS[task.status]}`);
+          lines.push(`  [${task.developerCheck ? "x" : " "}] [${task.clientCheck ? "x" : " "}] ${task.title} — ${TASK_STATUS_LABELS[task.status as TaskStatus] ?? task.status}`);
           if (input.includeDescriptions !== false && task.description) lines.push(`        ${task.description}`);
         }
         lines.push("");
@@ -669,9 +748,81 @@ export const mockApi: ScopeApi = {
     };
     db.projects.unshift(project);
     // Every project starts with one section so the user can add tasks immediately.
-    db.sections.push({ uuid: newUuid(), projectUuid: project.uuid, title: "General", description: null, kind: "scope", references: [], phaseUuid: null, position: 0, completedAt: null, revisionDate: null, createdAt: nowIso(), updatedAt: nowIso() });
+    db.sections.push({ uuid: newUuid(), projectUuid: project.uuid, title: "General", description: null, kind: "scope", references: [], phaseUuid: null, position: 0, completedAt: null, revisionDate: null, publicVisible: false, createdAt: nowIso(), updatedAt: nowIso() });
     log(project.uuid, "project.created", project.name);
-    return clone(project);
+    return clone(withStats(project));
+  },
+
+  async importProjectCsv(input) {
+    await wait(220);
+    const parsed = parsePoChecklistCsv(input.csv);
+    const owner = actor();
+    const project: Project = {
+      uuid: newUuid(),
+      name: input.name.trim(),
+      description: input.description?.trim() ?? "",
+      owner,
+      status: "active",
+      startDate: input.startDate ?? null,
+      deadline: input.deadline ?? null,
+      stats: { totalTasks: 0, completedTasks: 0, completionPercent: 0, sectionCount: 0, overdueTasks: 0 },
+      members: [{ uuid: newUuid(), user: owner, role: "owner", joinedAt: nowIso() }],
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    db.projects.unshift(project);
+    for (let i = 0; i < parsed.sections.length; i += 1) {
+      const sectionInput = parsed.sections[i];
+      const section: ChecklistSection = {
+        uuid: newUuid(),
+        projectUuid: project.uuid,
+        title: sectionInput.title,
+        description: null,
+        kind: sectionInput.kind,
+        references: [],
+        phaseUuid: null,
+        position: i,
+        completedAt: null,
+        revisionDate: null,
+        publicVisible: false,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      };
+      db.sections.push(section);
+      sectionInput.tasks.forEach((taskInput, t) => {
+        const task: Task = {
+          uuid: newUuid(),
+          projectUuid: project.uuid,
+          sectionUuid: section.uuid,
+          title: taskInput.title,
+          description: taskInput.description,
+          status: taskInput.status,
+          developerCheck: null,
+          clientCheck: null,
+          dueDate: null,
+          priority: "medium",
+          assignee: null,
+          backend: {
+            assigned: taskInput.backendAssigned,
+            assignee: null,
+            status: taskInput.backendStatus,
+          },
+          frontend: {
+            assigned: taskInput.frontendAssigned,
+            assignee: null,
+            status: taskInput.frontendStatus,
+          },
+          position: t,
+          commentCount: 0,
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+        };
+        db.tasks.push(task);
+      });
+    }
+    refreshCompletion(project.uuid);
+    log(project.uuid, "project.created", project.name, { imported: true, sections: parsed.sections.length, tasks: parsed.taskCount });
+    return clone(withStats(project));
   },
 
   async updateProject(projectUuid, input) {
@@ -713,9 +864,11 @@ export const mockApi: ScopeApi = {
     const now = Date.now();
     const today = nowIso().slice(0, 10);
     const since = (days: number) => new Date(now - days * 86_400_000).toISOString();
-    const resolved = new Set<TaskStatus>(["done_for_production", "done", "completed", "not_applicable"]);
+    const resolved = new Set<string>(["done_for_production", "done", "completed", "not_applicable"]);
     const byStatus = Object.fromEntries(TASK_STATUSES.map((s) => [s, 0])) as Record<TaskStatus, number>;
-    for (const t of db.tasks) byStatus[t.status] += 1;
+    for (const t of db.tasks) {
+      if (t.status in byStatus) byStatus[t.status as TaskStatus] += 1;
+    }
     const exportsAll = db.activities.filter((a) => a.action === "export.generated");
     return {
       users: {
@@ -1108,11 +1261,23 @@ export const mockApi: ScopeApi = {
       dueDate: input.dueDate ?? null,
       priority: input.priority ?? "medium",
       assignee: assignee ? { uuid: assignee.uuid, name: assignee.name, email: assignee.email, avatarUrl: assignee.avatarUrl } : null,
+      backend: { ...emptyTrack },
+      frontend: { ...emptyTrack },
       position: siblings.length,
       commentCount: 0,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
+    applyTrack(task, "backend", {
+      assigned: input.backendAssigned,
+      assigneeUuid: input.backendAssigneeUuid,
+      status: input.backendStatus,
+    });
+    applyTrack(task, "frontend", {
+      assigned: input.frontendAssigned,
+      assigneeUuid: input.frontendAssigneeUuid,
+      status: input.frontendStatus,
+    });
     db.tasks.push(task);
     refreshCompletion(projectUuid);
     return clone(task);
@@ -1129,6 +1294,16 @@ export const mockApi: ScopeApi = {
       const user = input.assigneeUuid ? db.users.find((u) => u.uuid === input.assigneeUuid) : null;
       task.assignee = user ? { uuid: user.uuid, name: user.name, email: user.email, avatarUrl: user.avatarUrl } : null;
     }
+    applyTrack(task, "backend", {
+      assigned: input.backendAssigned,
+      assigneeUuid: input.backendAssigneeUuid,
+      status: input.backendStatus,
+    });
+    applyTrack(task, "frontend", {
+      assigned: input.frontendAssigned,
+      assigneeUuid: input.frontendAssigneeUuid,
+      status: input.frontendStatus,
+    });
     if (input.sectionUuid !== undefined && input.sectionUuid !== task.sectionUuid) {
       task.sectionUuid = input.sectionUuid;
       task.position = db.tasks.filter((t) => t.sectionUuid === input.sectionUuid).length;

@@ -1,6 +1,7 @@
-import type { CreateProjectInput, Project, ProjectMemberRole, UpdateProjectInput } from "@scope/contracts";
+import type { CreateProjectInput, ImportProjectCsvInput, Project, ProjectMemberRole, UpdateProjectInput } from "@scope/contracts";
 import type { Database, Queryable } from "../../db/database.ts";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors.ts";
+import { parsePoChecklistCsv } from "../import/poChecklistCsv.ts";
 import { toMember, toProject, toStats, type Actor, type ProjectRow } from "../models.ts";
 import { repositories } from "../repositories/index.ts";
 
@@ -79,6 +80,61 @@ export class ProjectService {
       // Every project starts with one section so tasks can be added immediately.
       await repos.sections.create({ projectId: project.id, title: "General", description: null, position: 0 });
       await repos.activity.record({ projectId: project.id, actorId: actor.id, action: "project.created", subject: project.name });
+      return (await this.hydrate([project], tx))[0];
+    });
+  }
+
+  /** Create a project and populate scopes/tasks from a PO checklist CSV. */
+  async importFromCsv(actor: Actor, input: ImportProjectCsvInput): Promise<Project> {
+    const parsed = parsePoChecklistCsv(input.csv);
+    return this.db.transaction(async (tx) => {
+      const repos = repositories(tx);
+      const project = await repos.projects.create({
+        ownerId: actor.id,
+        name: input.name,
+        description: input.description ?? "",
+        startDate: input.startDate ?? null,
+        deadline: input.deadline ?? null,
+      });
+      await repos.projects.addMember(project.id, actor.id, "owner");
+
+      for (let i = 0; i < parsed.sections.length; i += 1) {
+        const sectionInput = parsed.sections[i];
+        const section = await repos.sections.create({
+          projectId: project.id,
+          title: sectionInput.title,
+          description: null,
+          kind: sectionInput.kind,
+          position: i,
+        });
+        for (let t = 0; t < sectionInput.tasks.length; t += 1) {
+          const task = sectionInput.tasks[t];
+          await repos.tasks.create({
+            projectId: project.id,
+            sectionId: section.id,
+            title: task.title,
+            description: task.description,
+            status: task.status,
+            dueDate: null,
+            priority: "medium",
+            assigneeId: null,
+            position: t,
+            backendAssigned: task.backendAssigned,
+            backendStatus: task.backendStatus,
+            frontendAssigned: task.frontendAssigned,
+            frontendStatus: task.frontendStatus,
+          });
+        }
+      }
+
+      await repos.sections.refreshCompletion(project.id);
+      await repos.activity.record({
+        projectId: project.id,
+        actorId: actor.id,
+        action: "project.created",
+        subject: project.name,
+        meta: { imported: true, sections: parsed.sections.length, tasks: parsed.taskCount },
+      });
       return (await this.hydrate([project], tx))[0];
     });
   }

@@ -205,6 +205,11 @@ export function createHttpApi(baseUrl: string): ScopeApi {
     listExportTemplates: () => get("/export-templates"),
     exportProject: (projectUuid, input) => requestFile("POST", `/projects/${projectUuid}/exports`, input),
 
+    listTaskRemarks: () => get("/task-remarks"),
+    adminCreateTaskRemark: (input) => post("/admin/task-remarks", input),
+    adminUpdateTaskRemark: (remarkUuid, input) => patch(`/admin/task-remarks/${remarkUuid}`, input),
+    adminDeleteTaskRemark: (remarkUuid) => del<null>(`/admin/task-remarks/${remarkUuid}`).then(() => undefined),
+
     adminStats: () => get("/admin/stats"),
     adminProductivity: (query) => get(`/admin/productivity${q({ period: query.period })}`),
     adminListUsers: (query) => getPage("/admin/users", { search: query.search, role: query.role, status: query.status }, query),
@@ -222,6 +227,7 @@ export function createHttpApi(baseUrl: string): ScopeApi {
     reportError: (report) => post("/errors", report),
 
     createProject: (input) => post("/projects", input),
+    importProjectCsv: (input) => post("/projects/import-csv", input),
     updateProject: (projectUuid, input) => patch(`/projects/${projectUuid}`, input),
     deleteProject: (projectUuid) => del<null>(`/projects/${projectUuid}`).then(() => undefined),
     createSection: (projectUuid, input) => post(`/projects/${projectUuid}/sections`, input),

@@ -22,12 +22,17 @@ function redactUser(user: UserSummary): UserSummary {
   return { ...user, email: "" };
 }
 
+const emptyTrack = { assigned: null, assignee: null, status: null } as const;
+
 function redactTask(task: Task): Task {
   return {
     ...task,
     developerCheck: task.developerCheck ? { ...task.developerCheck, checkedBy: redactUser(task.developerCheck.checkedBy) } : null,
     clientCheck: task.clientCheck ? { ...task.clientCheck, checkedBy: redactUser(task.clientCheck.checkedBy) } : null,
     assignee: task.assignee ? redactUser(task.assignee) : null,
+    // Backend / Frontend track is members-only.
+    backend: { ...emptyTrack },
+    frontend: { ...emptyTrack },
   };
 }
 

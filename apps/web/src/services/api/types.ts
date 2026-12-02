@@ -22,7 +22,9 @@ import type {
   CreateSectionInput,
   CreateSectionReferenceInput,
   BulkUpdateTaskStatusInput,
+  CreateCustomTaskRemarkInput,
   CreateTaskInput,
+  ImportProjectCsvInput,
   SectionReference,
   ExportTemplate,
   InviteMemberInput,
@@ -45,6 +47,8 @@ import type {
   ResetPasswordInput,
   Task,
   TaskComment,
+  TaskRemarkOption,
+  UpdateCustomTaskRemarkInput,
   UpdatePhaseInput,
   UpdateProfileInput,
   UpdateProjectInput,
@@ -120,6 +124,12 @@ export interface ScopeApi {
   /** Generates the DOCX server-side; any member may export. Logs `export.generated`. */
   exportProject(projectUuid: Uuid, input: CreateExportInput): Promise<ExportedFile>;
 
+  /** Built-in + admin-created remarks for task pickers. */
+  listTaskRemarks(): Promise<TaskRemarkOption[]>;
+  adminCreateTaskRemark(input: CreateCustomTaskRemarkInput): Promise<TaskRemarkOption>;
+  adminUpdateTaskRemark(remarkUuid: Uuid, input: UpdateCustomTaskRemarkInput): Promise<TaskRemarkOption>;
+  adminDeleteTaskRemark(remarkUuid: Uuid): Promise<void>;
+
   // ---- administration (Phase 6; admin role only, 403 otherwise) -----------
   adminStats(): Promise<AdminStats>;
   /** Accounts ranked by weighted activity over a look-back window. */
@@ -145,6 +155,8 @@ export interface ScopeApi {
 
   // ---- writes -----------------------------------------------------------
   createProject(input: CreateProjectInput): Promise<Project>;
+  /** Create a project and populate scopes/tasks from a PO checklist CSV. */
+  importProjectCsv(input: ImportProjectCsvInput): Promise<Project>;
   updateProject(projectUuid: Uuid, input: UpdateProjectInput): Promise<Project>;
   /** Soft delete; the project disappears from every list but history is retained server-side. */
   deleteProject(projectUuid: Uuid): Promise<void>;

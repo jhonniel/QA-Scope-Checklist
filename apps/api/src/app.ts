@@ -15,6 +15,7 @@ import { ConsoleMailService, type MailService } from "./domain/services/MailServ
 import { MembershipService } from "./domain/services/MembershipService.ts";
 import { ProjectService } from "./domain/services/ProjectService.ts";
 import { ShareService } from "./domain/services/ShareService.ts";
+import { TaskRemarkService } from "./domain/services/TaskRemarkService.ts";
 import type { Services } from "./http/context.ts";
 import { ClerkJwtVerifier, clerkSessionMiddleware, type ClerkTokenVerifier } from "./http/middleware/clerk.ts";
 import { errorHandler, notFound } from "./http/middleware/errors.ts";
@@ -54,11 +55,12 @@ export function createApp({ config, db, mail = new ConsoleMailService(), log = c
     clerkAuth = new ClerkAuthService(db, directory, { sessionTtlMs });
   }
 
+  const remarks = new TaskRemarkService(db);
   const services: Services = {
     auth,
     clerkAuth,
     projects,
-    checklist: new ChecklistService(db, projects),
+    checklist: new ChecklistService(db, projects, remarks),
     activity: new ActivityService(db, projects),
     membership: new MembershipService(db, projects, { appUrl: config.appUrl, mail }),
     exports: new ExportService(db, projects, new DocxDocumentGenerator({ assetsDir: join(config.packageRoot, "assets"), log }), { defaultTimeZone: config.export.defaultTimeZone }),
@@ -69,6 +71,7 @@ export function createApp({ config, db, mail = new ConsoleMailService(), log = c
     }),
     errors: new ErrorLogService(db, log),
     share: new ShareService(db, projects),
+    remarks,
   };
 
   const app = express();
@@ -77,7 +80,7 @@ export function createApp({ config, db, mail = new ConsoleMailService(), log = c
   if (config.logRequests) app.use(requestLogger((line) => console.log(`[http] ${line}`)));
   app.use(securityHeaders(config));
   app.use(cors(config));
-  app.use(express.json({ limit: "256kb" }));
+  app.use(express.json({ limit: "2mb" }));
   app.use(originGuard(config));
   // Exactly one principal resolver: the cookie session or the Clerk token, never both.
   if (clerkAuth && clerkVerifier) app.use("/api", clerkSessionMiddleware(clerkVerifier, clerkAuth));

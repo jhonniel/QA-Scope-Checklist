@@ -8,6 +8,7 @@ import type {
   CreateSectionReferenceInput,
   BulkUpdateTaskStatusInput,
   CreateTaskInput,
+  ImportProjectCsvInput,
   Phase,
   ExportTemplate,
   InviteMemberInput,
@@ -22,7 +23,6 @@ import type {
   Task,
   TaskCheckSide,
   TaskComment,
-  TaskStatus,
   UpdateProfileInput,
   UpdateProjectInput,
   UpdateSectionInput,
@@ -92,6 +92,7 @@ interface AppState {
   setActiveProject(projectUuid: Uuid | null): void;
 
   createProject(input: CreateProjectInput): Promise<Project>;
+  importProjectCsv(input: ImportProjectCsvInput): Promise<Project>;
   updateProject(projectUuid: Uuid, input: UpdateProjectInput): Promise<Project>;
   /** Soft delete on the server; locally the project and its cached data are dropped. */
   deleteProject(projectUuid: Uuid): Promise<void>;
@@ -104,7 +105,7 @@ interface AppState {
   reorderSections(projectUuid: Uuid, orderedSectionUuids: Uuid[]): Promise<void>;
   /** Tick or clear the Developer / Client "Checked by" box. */
   toggleCheck(taskUuid: Uuid, side: TaskCheckSide): Promise<void>;
-  setTaskStatus(taskUuid: Uuid, status: TaskStatus): Promise<void>;
+  setTaskStatus(taskUuid: Uuid, status: string): Promise<void>;
   bulkSetTaskStatus(projectUuid: Uuid, input: BulkUpdateTaskStatusInput): Promise<void>;
   updateTask(taskUuid: Uuid, input: UpdateTaskInput): Promise<void>;
   createTask(projectUuid: Uuid, input: CreateTaskInput): Promise<Task>;
@@ -356,6 +357,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   async createProject(input) {
     const project = await api.createProject(input);
+    set((s) => ({ projects: [project, ...s.projects], activeProjectUuid: project.uuid }));
+    return project;
+  },
+
+  async importProjectCsv(input) {
+    const project = await api.importProjectCsv(input);
     set((s) => ({ projects: [project, ...s.projects], activeProjectUuid: project.uuid }));
     return project;
   },

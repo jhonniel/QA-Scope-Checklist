@@ -4,13 +4,14 @@ import { routes } from "@/app/routes";
 import { PageHeader } from "@/app/layout/PageHeader";
 import { Badge, SegmentedControl } from "@/design-system";
 
-type Tab = "overview" | "users" | "productivity" | "projects" | "audit" | "errors";
+type Tab = "overview" | "users" | "productivity" | "projects" | "remarks" | "audit" | "errors";
 
 const TAB_ROUTE: Record<Tab, string> = {
   overview: routes.admin(),
   users: routes.adminUsers(),
   productivity: routes.adminProductivity(),
   projects: routes.adminProjects(),
+  remarks: routes.adminRemarks(),
   audit: routes.adminAudit(),
   errors: routes.adminErrors(),
 };
@@ -19,6 +20,7 @@ function currentTab(pathname: string): Tab {
   if (pathname.startsWith(routes.adminUsers())) return "users";
   if (pathname.startsWith(routes.adminProductivity())) return "productivity";
   if (pathname.startsWith(routes.adminProjects())) return "projects";
+  if (pathname.startsWith(routes.adminRemarks())) return "remarks";
   if (pathname.startsWith(routes.adminAudit())) return "audit";
   if (pathname.startsWith(routes.adminErrors())) return "errors";
   return "overview";
@@ -53,6 +55,7 @@ export function AdminLayout() {
             { value: "users", label: "Users" },
             { value: "productivity", label: "Productivity" },
             { value: "projects", label: "Projects" },
+            { value: "remarks", label: "Remarks" },
             { value: "audit", label: "Audit log" },
             { value: "errors", label: "Errors" },
           ]}

@@ -12,6 +12,9 @@ const AUDIT_VERB: Record<AdminAuditAction, string> = {
   "user.password_reset_sent": "sent a password-reset link to",
   "user.password_changed": "changed the password of",
   "project.restored": "restored the project",
+  "remark.created": "created the remark",
+  "remark.updated": "updated the remark",
+  "remark.deleted": "deleted the remark",
 };
 
 /** "Maya Santos changed the role of Daniel Reyes to Administrator" — the actor name is rendered separately. */

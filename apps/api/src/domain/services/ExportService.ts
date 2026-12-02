@@ -93,7 +93,13 @@ export class ExportService {
     });
 
     const template = toExportTemplate(templateRow);
-    const file = await this.generator.generate(doc, parseTemplateDefinition(templateRow.definition));
+    const definition = parseTemplateDefinition(templateRow.definition);
+    for (const remark of await repos.customRemarks.listLive()) {
+      definition.statusLabels[remark.code] = remark.label;
+      definition.chart.colors[remark.code] = remark.color.replace(/^#/, "").toUpperCase();
+      definition.statusColors[remark.code] = { fill: "EDEDF0", text: remark.color.replace(/^#/, "").toUpperCase() };
+    }
+    const file = await this.generator.generate(doc, definition);
     const fileName = documentFileName(doc, file.extension);
     const taskCount = countItems(doc);
 

@@ -23,6 +23,8 @@ import type {
   TaskComment,
   TaskPriority,
   TaskStatus,
+  TaskTrackSide,
+  TrackSideStatus,
   User,
   UserSummary,
 } from "@scope/contracts";
@@ -341,10 +343,26 @@ export interface TaskRow extends Record<string, unknown> {
   client_checked_guest_name: string | null;
   due_date: string | null;
   priority: string;
+  backend_assigned: string | null;
+  backend_status: string | null;
+  frontend_assigned: string | null;
+  frontend_status: string | null;
   position: number;
   comment_count: number | string;
   created_at: string;
   updated_at: string;
+}
+
+function toTrackSide(row: TaskRow, side: "backend" | "frontend"): TaskTrackSide {
+  const prefix = side === "backend" ? "ba" : "fa";
+  const assigned = (side === "backend" ? row.backend_assigned : row.frontend_assigned)?.trim() || null;
+  const statusRaw = side === "backend" ? row.backend_status : row.frontend_status;
+  const status = (statusRaw?.trim() || null) as TrackSideStatus | null;
+  return {
+    assigned,
+    assignee: summaryFromPrefix(row, prefix),
+    status,
+  };
 }
 
 function toCheck(row: TaskRow, prefix: "d" | "c", at: string | null): TaskCheck | null {
@@ -368,6 +386,8 @@ export function toTask(row: TaskRow): Task {
     dueDate: fromSqlDate(row.due_date),
     priority: row.priority as TaskPriority,
     assignee: summaryFromPrefix(row, "a"),
+    backend: toTrackSide(row, "backend"),
+    frontend: toTrackSide(row, "frontend"),
     position: Number(row.position),
     commentCount: Number(row.comment_count ?? 0),
     createdAt: fromSqlDateTime(row.created_at)!,

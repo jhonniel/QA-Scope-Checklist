@@ -1,9 +1,10 @@
-import type { TaskStatus } from "@scope/contracts";
+import type { TaskRemarkOption } from "@scope/contracts";
 import { cn } from "@/lib/cn";
-import { TASK_STATUS_META } from "@/lib/taskStatus";
+import { remarkMeta } from "@/lib/taskStatus";
 
 export interface TaskStatusBadgeProps {
-  status: TaskStatus;
+  status: string;
+  remarks?: TaskRemarkOption[] | null;
   /** `dot` renders only the coloured dot (tight spaces); `chip` adds the label. */
   variant?: "chip" | "dot";
   /** Allow the label to wrap onto multiple lines (narrow document cells). */
@@ -12,8 +13,8 @@ export interface TaskStatusBadgeProps {
 }
 
 /** The "Remarks" status, rendered as a coloured dot + label chip. */
-export function TaskStatusBadge({ status, variant = "chip", wrap = false, className }: TaskStatusBadgeProps) {
-  const meta = TASK_STATUS_META[status];
+export function TaskStatusBadge({ status, remarks, variant = "chip", wrap = false, className }: TaskStatusBadgeProps) {
+  const meta = remarkMeta(status, remarks);
   if (variant === "dot") {
     return <span className={cn("inline-block size-2 shrink-0 rounded-full", className)} style={{ backgroundColor: meta.color }} role="img" aria-label={meta.label} title={meta.label} />;
   }

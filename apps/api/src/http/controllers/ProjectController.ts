@@ -4,7 +4,21 @@ import type { ChecklistService } from "../../domain/services/ChecklistService.ts
 import type { ProjectService } from "../../domain/services/ProjectService.ts";
 import { requireAuth } from "../context.ts";
 import { ok, okPage } from "../response.ts";
-import { activityQuerySchema, bulkUpdateTaskStatusSchema, createPhaseSchema, createProjectSchema, createSectionSchema, createTaskSchema, parse, reorderPhasesSchema, reorderSectionsSchema, reorderTasksSchema, updateProjectSchema, uuid } from "../validate.ts";
+import {
+  activityQuerySchema,
+  bulkUpdateTaskStatusSchema,
+  createPhaseSchema,
+  createProjectSchema,
+  createSectionSchema,
+  createTaskSchema,
+  importProjectCsvSchema,
+  parse,
+  reorderPhasesSchema,
+  reorderSectionsSchema,
+  reorderTasksSchema,
+  updateProjectSchema,
+  uuid,
+} from "../validate.ts";
 
 export class ProjectController {
   constructor(
@@ -22,6 +36,12 @@ export class ProjectController {
     const { actor } = requireAuth(req);
     const input = parse(createProjectSchema, req.body);
     ok(res, await this.projects.create(actor, input), 201);
+  };
+
+  importCsv = async (req: Request, res: Response) => {
+    const { actor } = requireAuth(req);
+    const input = parse(importProjectCsvSchema, req.body);
+    ok(res, await this.projects.importFromCsv(actor, input), 201);
   };
 
   show = async (req: Request, res: Response) => {

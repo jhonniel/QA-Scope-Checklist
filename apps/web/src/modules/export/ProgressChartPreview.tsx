@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { RESOLVED_TASK_STATUSES, TASK_STATUSES, type Task, type TaskStatus } from "@scope/contracts";
-import { TASK_STATUS_META } from "@/lib/taskStatus";
+import { RESOLVED_TASK_STATUSES, TASK_STATUSES, type Task } from "@scope/contracts";
+import { remarkMeta } from "@/lib/taskStatus";
 
 interface Slice {
-  status: TaskStatus;
+  status: string;
   count: number;
   percent: number;
 }
@@ -38,15 +38,15 @@ export function ProgressChartPreview({ tasks, title = "Progress" }: { tasks: Pic
           · {resolved} resolved of {total} items
         </span>
       </p>
-      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="mx-auto mt-2 w-full max-w-[32rem]" role="img" aria-label={slices.map((s) => `${TASK_STATUS_META[s.status].label} ${formatPercent(s.percent)}`).join(", ")}>
+      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="mx-auto mt-2 w-full max-w-[32rem]" role="img" aria-label={slices.map((s) => `${remarkMeta(s.status).label} ${formatPercent(s.percent)}`).join(", ")}>
         {slices.length === 1 ? (
-          <circle cx={CX} cy={CY} r={RADIUS} fill={TASK_STATUS_META[slices[0].status].color} />
+          <circle cx={CX} cy={CY} r={RADIUS} fill={remarkMeta(slices[0].status).color} />
         ) : (
-          arcs(slices).map((a) => <path key={a.status} d={a.d} fill={TASK_STATUS_META[a.status].color} />)
+          arcs(slices).map((a) => <path key={a.status} d={a.d} fill={remarkMeta(a.status).color} />)
         )}
         {labels.map((p) => {
           const slice = slices[p.index];
-          const meta = TASK_STATUS_META[slice.status];
+          const meta = remarkMeta(slice.status);
           const anchor = p.side === "left" ? "end" : "start";
           return (
             <g key={slice.status}>
@@ -67,14 +67,16 @@ export function ProgressChartPreview({ tasks, title = "Progress" }: { tasks: Pic
 }
 
 function summarise(tasks: Pick<Task, "status">[]) {
-  const counts = new Map<TaskStatus, number>();
+  const counts = new Map<string, number>();
   let resolved = 0;
   for (const t of tasks) {
     counts.set(t.status, (counts.get(t.status) ?? 0) + 1);
-    if (RESOLVED_TASK_STATUSES.includes(t.status)) resolved += 1;
+    if ((RESOLVED_TASK_STATUSES as readonly string[]).includes(t.status)) resolved += 1;
   }
   const total = tasks.length;
-  const slices: Slice[] = TASK_STATUSES.filter((s) => (counts.get(s) ?? 0) > 0).map((status) => ({
+  const system = TASK_STATUSES.filter((s) => (counts.get(s) ?? 0) > 0);
+  const custom = [...counts.keys()].filter((s) => !(TASK_STATUSES as readonly string[]).includes(s)).sort();
+  const slices: Slice[] = [...system, ...custom].map((status) => ({
     status,
     count: counts.get(status) ?? 0,
     percent: Math.round(((counts.get(status) ?? 0) / total) * 1000) / 10,
@@ -83,7 +85,7 @@ function summarise(tasks: Pick<Task, "status">[]) {
 }
 
 /** Pie wedges on the document canvas; 0 at 12 o'clock, clockwise. */
-function arcs(slices: Slice[]): { status: TaskStatus; d: string }[] {
+function arcs(slices: Slice[]): { status: string; d: string }[] {
   const total = slices.reduce((sum, s) => sum + s.count, 0);
   let start = 0;
   return slices.map((s) => {

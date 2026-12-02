@@ -2,6 +2,7 @@ import type { Queryable } from "../../db/database.ts";
 import { ActivityRepository } from "./ActivityRepository.ts";
 import { AdminAuditRepository } from "./AdminAuditRepository.ts";
 import { CommentRepository } from "./CommentRepository.ts";
+import { CustomTaskRemarkRepository } from "./CustomTaskRemarkRepository.ts";
 import { ErrorLogRepository, type ErrorLogInput } from "./ErrorLogRepository.ts";
 import { ExportTemplateRepository } from "./ExportTemplateRepository.ts";
 import { InvitationRepository } from "./InvitationRepository.ts";
@@ -28,6 +29,7 @@ export interface Repositories {
   activity: ActivityRepository;
   invitations: InvitationRepository;
   exportTemplates: ExportTemplateRepository;
+  customRemarks: CustomTaskRemarkRepository;
   adminAudit: AdminAuditRepository;
   errorLogs: ErrorLogRepository;
   stats: StatsRepository;
@@ -48,6 +50,7 @@ export function repositories(db: Queryable): Repositories {
     activity: new ActivityRepository(db),
     invitations: new InvitationRepository(db),
     exportTemplates: new ExportTemplateRepository(db),
+    customRemarks: new CustomTaskRemarkRepository(db),
     adminAudit: new AdminAuditRepository(db),
     errorLogs: new ErrorLogRepository(db),
     stats: new StatsRepository(db),
@@ -59,6 +62,7 @@ export {
   ActivityRepository,
   AdminAuditRepository,
   CommentRepository,
+  CustomTaskRemarkRepository,
   ErrorLogRepository,
   ExportTemplateRepository,
   InvitationRepository,

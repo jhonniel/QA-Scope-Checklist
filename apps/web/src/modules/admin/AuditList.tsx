@@ -40,6 +40,10 @@ export function AuditList({ entries, loading, compact, emptyText = "No administr
                 <Link to={routes.project(e.targetUuid)} className="hover:text-ink hover:underline">
                   Open project
                 </Link>
+              ) : e.targetType === "remark" ? (
+                <Link to={routes.adminRemarks()} className="hover:text-ink hover:underline">
+                  View remarks
+                </Link>
               ) : (
                 <Link to={`${routes.adminUsers()}?q=${encodeURIComponent(e.subject)}`} className="hover:text-ink hover:underline">
                   View account

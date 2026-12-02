@@ -64,6 +64,13 @@ describe("public project share", () => {
     assert.ok(!snapshot.sections.some((s: { uuid: string }) => s.uuid === lookupUuid));
     assert.ok(snapshot.tasks.every((t: { sectionUuid: string }) => t.sectionUuid === migrationUuid));
     assert.ok(snapshot.tasks.every((t: { assignee: { email: string } | null }) => !t.assignee || t.assignee.email === ""));
+    assert.ok(
+      snapshot.tasks.every(
+        (t: { backend: { assigned: string | null; status: string | null }; frontend: { assigned: string | null; status: string | null } }) =>
+          t.backend.assigned === null && t.backend.status === null && t.frontend.assigned === null && t.frontend.status === null,
+      ),
+      "Backend / Frontend track is members-only",
+    );
 
     const checked = data(await guest.patch(`/share/${token}/tasks/${openTaskUuid}`, { clientChecked: true, guestName: "  Ana Cruz  " }));
     assert.equal(checked.clientCheck.checkedBy.name, "Ana Cruz");

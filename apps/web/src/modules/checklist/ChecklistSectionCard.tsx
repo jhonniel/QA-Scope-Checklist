@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ChevronDown, ChevronRight, ChevronUp, Pencil } from "lucide-react";
-import { SECTION_KIND_LABELS, sectionReferenceSummary, type ChecklistSection, type Task, type TaskStatus } from "@scope/contracts";
+import { SECTION_KIND_LABELS, sectionReferenceSummary, type ChecklistSection, type Task, type TaskRemarkOption } from "@scope/contracts";
 import { routes } from "@/app/routes";
 import { cn } from "@/lib/cn";
 import { sectionProgress } from "@/lib/stats";
@@ -12,6 +12,7 @@ import { QuickAddTask } from "./QuickAddTask";
 import { BulkStatusControl } from "./BulkStatusControl";
 import { useTaskSelection } from "./useTaskSelection";
 import { RevisionBadge } from "./RevisionBadge";
+import { useTaskRemarks } from "./useTaskRemarks";
 
 /** Editor controls shown in the section header (hidden for viewers and while filtering). */
 export interface SectionActions {
@@ -28,7 +29,8 @@ export interface ChecklistSectionCardProps {
   onOpen?: (task: Task) => void;
   onReorder: (ordered: Task[]) => void;
   onAdd: (title: string) => Promise<void> | void;
-  onBulkStatus?: (status: TaskStatus, taskUuids: string[]) => Promise<void> | void;
+  onBulkStatus?: (status: string, taskUuids: string[]) => Promise<void> | void;
+  remarks?: TaskRemarkOption[];
   selectedUuid?: string | null;
   /** Whether the task list is currently filtered (hides quick-add, changes empty copy). */
   filtered?: boolean;
@@ -58,6 +60,7 @@ export function ChecklistSectionCard({
   onReorder,
   onAdd,
   onBulkStatus,
+  remarks: remarksProp,
   selectedUuid,
   filtered,
   readOnly = false,
@@ -68,6 +71,8 @@ export function ChecklistSectionCard({
   onToggleCollapsed,
   linkToSection = true,
 }: ChecklistSectionCardProps) {
+  const { remarks: loadedRemarks } = useTaskRemarks();
+  const remarks = remarksProp ?? loadedRemarks;
   const progress = sectionProgress(tasks);
   const showActions = !!actions && !readOnly && !filtered;
   const tasksId = `section-tasks-${section.uuid}`;
@@ -150,6 +155,7 @@ export function ChecklistSectionCard({
                 allSelected={pick.allSelected}
                 onToggleAll={pick.toggleAll}
                 noun={noun}
+                remarks={remarks}
                 onApply={async (status, taskUuids) => {
                   await onBulkStatus(status, taskUuids);
                   pick.clear();

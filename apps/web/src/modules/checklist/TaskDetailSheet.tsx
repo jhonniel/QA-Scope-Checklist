@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Trash2 } from "lucide-react";
-import { TASK_STATUSES, type Task, type TaskCheckSide, type TaskPriority, type TaskStatus } from "@scope/contracts";
+import type { Task, TaskCheckSide, TaskPriority, TrackSideStatus } from "@scope/contracts";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatRelative } from "@/lib/date";
 import { canEditProject } from "@/lib/permissions";
-import { CHECK_SIDE_LABEL, TASK_STATUS_META, isResolved } from "@/lib/taskStatus";
+import { CHECK_SIDE_LABEL, isResolved } from "@/lib/taskStatus";
 import { BottomSheet, Button, Checkbox, ConfirmDialog, Input, MemberAvatar, Select, Skeleton, Textarea } from "@/design-system";
 import { useAppStore } from "@/store/useAppStore";
 import { TaskStatusBadge } from "./TaskStatusBadge";
+import { TrackStatusSelect } from "./TrackStatusSelect";
+import { useTaskRemarks } from "./useTaskRemarks";
 import { useTaskSheet } from "./useTaskSheet";
 
 /**
@@ -47,6 +49,7 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   const deleteTask = useAppStore((s) => s.deleteTask);
   const loadComments = useAppStore((s) => s.loadComments);
   const addComment = useAppStore((s) => s.addComment);
+  const { remarks } = useTaskRemarks();
 
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
@@ -118,17 +121,42 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
           data-autofocus={!task.title && canEdit ? true : undefined}
           className={cn("field-sizing-content w-full resize-none bg-transparent text-lg leading-7 font-semibold text-ink focus:outline-none", isResolved(task) && "text-ink-muted")}
         />
-        <TaskStatusBadge status={task.status} className="mt-1.5" />
+        <TaskStatusBadge status={task.status} remarks={remarks} className="mt-1.5" />
       </div>
 
       {/* Remarks status — the picker from the scope document */}
-      <Select label="Remarks" value={task.status} onChange={(e) => void setTaskStatus(task.uuid, e.target.value as TaskStatus)} disabled={!canEdit}>
-        {TASK_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {TASK_STATUS_META[s].label}
+      <Select label="Remarks" value={task.status} onChange={(e) => void setTaskStatus(task.uuid, e.target.value)} disabled={!canEdit}>
+        {remarks.map((option) => (
+          <option key={option.code} value={option.code}>
+            {option.label}
           </option>
         ))}
       </Select>
+
+      {/* Backend / Frontend — members only (hidden on public share) */}
+      <section aria-labelledby="task-track-heading" className="rounded-xl border border-line">
+        <h3 id="task-track-heading" className="border-b border-line px-3 py-2 text-xs font-medium text-ink-muted">
+          Backend &amp; Frontend
+        </h3>
+        <div className="grid gap-4 p-3 sm:grid-cols-2">
+          <TrackSideEditor
+            label="Backend"
+            task={task}
+            side="backend"
+            members={project?.members.map((m) => m.user) ?? []}
+            canEdit={canEdit}
+            onSave={(patch) => void updateTask(task.uuid, patch)}
+          />
+          <TrackSideEditor
+            label="Frontend"
+            task={task}
+            side="frontend"
+            members={project?.members.map((m) => m.user) ?? []}
+            canEdit={canEdit}
+            onSave={(patch) => void updateTask(task.uuid, patch)}
+          />
+        </div>
+      </section>
 
       {/* Checked by — Developer / Client, each with who + when */}
       <section aria-labelledby="task-checks-heading" className="rounded-xl border border-line">
@@ -270,6 +298,83 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
         }
         confirmLabel="Delete task"
         destructive
+      />
+    </div>
+  );
+}
+
+function TrackSideEditor({
+  label,
+  task,
+  side,
+  members,
+  canEdit,
+  onSave,
+}: {
+  label: string;
+  task: Task;
+  side: "backend" | "frontend";
+  members: { uuid: string; name: string }[];
+  canEdit: boolean;
+  onSave: (patch: {
+    backendAssigned?: string | null;
+    backendAssigneeUuid?: string | null;
+    backendStatus?: TrackSideStatus | null;
+    frontendAssigned?: string | null;
+    frontendAssigneeUuid?: string | null;
+    frontendStatus?: TrackSideStatus | null;
+  }) => void;
+}) {
+  const track = task[side];
+  const freeText =
+    track.assigned && !track.assignee && !members.some((m) => m.name.toLowerCase() === track.assigned!.toLowerCase())
+      ? track.assigned
+      : null;
+  const assignedValue = track.assignee?.uuid ?? (freeText ? `name:${freeText}` : "");
+
+  const commitAssigned = (raw: string) => {
+    if (!raw) {
+      if (side === "backend") onSave({ backendAssigneeUuid: null, backendAssigned: null });
+      else onSave({ frontendAssigneeUuid: null, frontendAssigned: null });
+      return;
+    }
+    if (raw.startsWith("name:")) {
+      const name = raw.slice("name:".length);
+      if (side === "backend") onSave({ backendAssigneeUuid: null, backendAssigned: name });
+      else onSave({ frontendAssigneeUuid: null, frontendAssigned: name });
+      return;
+    }
+    const member = members.find((m) => m.uuid === raw);
+    if (!member) return;
+    if (side === "backend") onSave({ backendAssigneeUuid: member.uuid, backendAssigned: member.name });
+    else onSave({ frontendAssigneeUuid: member.uuid, frontendAssigned: member.name });
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs font-medium text-ink">{label}</p>
+      <Select
+        label={`${label} Assigned`}
+        value={assignedValue}
+        disabled={!canEdit}
+        onChange={(e) => commitAssigned(e.target.value)}
+      >
+        <option value="">Unassigned</option>
+        {freeText && <option value={`name:${freeText}`}>{freeText}</option>}
+        {members.map((m) => (
+          <option key={m.uuid} value={m.uuid}>
+            {m.name}
+          </option>
+        ))}
+      </Select>
+      <TrackStatusSelect
+        label={`${label} Status`}
+        value={track.status}
+        disabled={!canEdit}
+        onChange={(value) => {
+          if (side === "backend") onSave({ backendStatus: value });
+          else onSave({ frontendStatus: value });
+        }}
       />
     </div>
   );

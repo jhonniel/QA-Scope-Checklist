@@ -11,6 +11,7 @@ import { ProjectController } from "./controllers/ProjectController.ts";
 import { SectionController } from "./controllers/SectionController.ts";
 import { ShareController } from "./controllers/ShareController.ts";
 import { TaskController } from "./controllers/TaskController.ts";
+import { TaskRemarkController } from "./controllers/TaskRemarkController.ts";
 import { rateLimit } from "./middleware/rateLimit.ts";
 import { fail, ok } from "./response.ts";
 
@@ -80,6 +81,7 @@ export function buildRouter(services: Services, config: Config, deps: RouterDeps
   const admin = new AdminController(services.admin);
   const errors = new ErrorLogController(services.errors);
   const share = new ShareController(services.share);
+  const remarks = new TaskRemarkController(services.remarks);
 
   // Public endpoints that create accounts or send e-mail are rate limited per client address.
   const accountLimiter = rateLimit({ max: 10, windowMs: 15 * 60_000 });
@@ -123,6 +125,7 @@ export function buildRouter(services: Services, config: Config, deps: RouterDeps
 
   router.get("/projects", projects.list);
   router.post("/projects", projects.create);
+  router.post("/projects/import-csv", projects.importCsv);
   router.get("/projects/:projectUuid", projects.show);
   router.patch("/projects/:projectUuid", projects.update);
   router.delete("/projects/:projectUuid", projects.remove);
@@ -191,6 +194,11 @@ export function buildRouter(services: Services, config: Config, deps: RouterDeps
   router.get("/admin/audit", admin.listAudit);
   router.get("/admin/errors", errors.list);
   router.get("/admin/errors/:errorUuid", errors.show);
+
+  router.get("/task-remarks", remarks.list);
+  router.post("/admin/task-remarks", remarks.create);
+  router.patch("/admin/task-remarks/:remarkUuid", remarks.update);
+  router.delete("/admin/task-remarks/:remarkUuid", remarks.remove);
 
   return router;
 }

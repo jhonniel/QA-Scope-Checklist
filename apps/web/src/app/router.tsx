@@ -61,6 +61,7 @@ export const router = createBrowserRouter([
                       { index: true, lazy: async () => ({ Component: (await adminModule()).AdminOverviewPage }) },
                       { path: "users", lazy: async () => ({ Component: (await adminModule()).AdminUsersPage }) },
                       { path: "projects", lazy: async () => ({ Component: (await adminModule()).AdminProjectsPage }) },
+                      { path: "remarks", lazy: async () => ({ Component: (await adminModule()).AdminRemarksPage }) },
                       { path: "audit", lazy: async () => ({ Component: (await adminModule()).AdminAuditPage }) },
                       { path: "productivity", lazy: async () => ({ Component: (await adminModule()).AdminProductivityPage }) },
                       { path: "errors", lazy: async () => ({ Component: (await adminModule()).AdminErrorsPage }) },

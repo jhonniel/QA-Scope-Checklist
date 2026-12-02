@@ -242,6 +242,8 @@ const tasksFor = (sec: ChecklistSection, seeds: TaskSeed[]): Task[] =>
       dueDate: seed.due === undefined || seed.due === null ? null : daysFromNow(seed.due),
       priority: seed.priority ?? "medium",
       assignee: seed.assignee ?? null,
+      backend: { assigned: null, assignee: null, status: null },
+      frontend: { assigned: null, assignee: null, status: null },
       position,
       commentCount: seed.comments ?? 0,
       createdAt: hoursAgo(300 - position * 3),
@@ -336,7 +338,7 @@ export const tasks: Task[] = [
 // Sections whose every task is resolved carry the date they were finished, as the server stamps it.
 for (const sec of sections) {
   const own = tasks.filter((t) => t.sectionUuid === sec.uuid);
-  if (own.length > 0 && own.every((t) => RESOLVED_TASK_STATUSES.includes(t.status))) sec.completedAt = hoursAgo(sec.projectUuid === treasury.uuid ? 17 * 24 : 12);
+  if (own.length > 0 && own.every((t) => (RESOLVED_TASK_STATUSES as readonly string[]).includes(t.status))) sec.completedAt = hoursAgo(sec.projectUuid === treasury.uuid ? 17 * 24 : 12);
 }
 
 // ---------------------------------------------------------------------------

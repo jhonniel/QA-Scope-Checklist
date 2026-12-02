@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { RESOLVED_TASK_STATUSES, TASK_STATUSES, type TaskStatus } from "@scope/contracts";
+import { RESOLVED_TASK_STATUSES, TASK_STATUSES } from "@scope/contracts";
 import type { ChecklistDocument } from "./document.ts";
 
 /**
@@ -12,7 +12,7 @@ import type { ChecklistDocument } from "./document.ts";
  */
 
 export interface StatusSlice {
-  status: TaskStatus;
+  status: string;
   count: number;
   /** Share of all items, 0–100 with one decimal. */
   percent: number;
@@ -23,23 +23,25 @@ export interface ProgressSummary {
   resolved: number;
   /** Whole-number percentage, the same rounding as the web app's progress bars. */
   percent: number;
-  /** Statuses that occur at least once, in contract order (same as Excel category order). */
+  /** Statuses that occur at least once: built-ins in contract order, then custom codes sorted. */
   slices: StatusSlice[];
 }
 
 /** Count items per status across every section included in the document. */
 export function statusBreakdown(doc: Pick<ChecklistDocument, "sections">): ProgressSummary {
-  const counts = new Map<TaskStatus, number>();
+  const counts = new Map<string, number>();
   let total = 0;
   let resolved = 0;
   for (const section of doc.sections) {
     for (const item of section.items) {
       total += 1;
       counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
-      if (RESOLVED_TASK_STATUSES.includes(item.status)) resolved += 1;
+      if ((RESOLVED_TASK_STATUSES as readonly string[]).includes(item.status)) resolved += 1;
     }
   }
-  const slices = TASK_STATUSES.filter((status) => (counts.get(status) ?? 0) > 0).map((status) => {
+  const system = TASK_STATUSES.filter((status) => (counts.get(status) ?? 0) > 0);
+  const custom = [...counts.keys()].filter((status) => !(TASK_STATUSES as readonly string[]).includes(status)).sort();
+  const slices = [...system, ...custom].map((status) => {
     const count = counts.get(status) ?? 0;
     return { status, count, percent: total === 0 ? 0 : Math.round((count / total) * 1000) / 10 };
   });

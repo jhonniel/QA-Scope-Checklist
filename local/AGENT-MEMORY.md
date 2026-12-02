@@ -40,3 +40,7 @@ Tracked in git — commit/push with the branch when the user asks. Long-lived de
 - iscope is PM2 `qa-scope-api` inside `laradock-workspace-1` (`/var/www/QA-Scope-Checklist` = host `/home/QA-Scope-Checklist`). `git pull` does not update the site until `npm run build` and `pm2 restart qa-scope-api`. Never `db:fresh` there.
 - Project names use `PROJECT_NAME_MAX_LENGTH` (500), same pattern as section titles. Column widened by migration `0017_widen_project_name.sql` (`{{WIDEN_PROJECT_NAME}}`).
 - Production never runs the dev seeder — `export_templates` can be empty and export returns 503. `ExportTemplateRepository.ensureDefault()` inserts Default (`7e7e0000-0000-4000-8000-000000000001`) on first list/export.
+- Task Remarks: built-in `TASK_STATUSES` plus admin-created rows in `custom_task_remarks` (codes `c_…`). `GET /task-remarks` for signed-in users; create/update/delete only via `/admin/task-remarks`. Custom remarks never count as resolved.
+- PO checklist CSV → project: `POST /projects/import-csv` with `{ name, csv, … }`. Rows without PO Status are section banners; rows with status become tasks. Template at `apps/web/public/templates/po-checklist.csv`. JSON body limit is 2mb.
+- Backend/Frontend track on tasks (`Task.backend` / `Task.frontend`): assigned free text and/or member uuid + `TrackSideStatus` (pending/done/in_development/for_qa/on_hold/backlog). Separate from Remarks. Migration `0019`. Stripped to nulls in `ShareService.redactTask` — never on public share.
+

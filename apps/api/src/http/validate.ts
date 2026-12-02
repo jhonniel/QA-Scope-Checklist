@@ -7,13 +7,15 @@ import {
   SECTION_LINK_TITLE_MAX_LENGTH,
   SECTION_NOTE_MAX_LENGTH,
   SECTION_REFERENCE_KINDS,
+  CUSTOM_TASK_REMARK_LABEL_MAX_LENGTH,
   PROJECT_NAME_MAX_LENGTH,
   SECTION_TITLE_MAX_LENGTH,
-  TASK_STATUSES,
+  TRACK_ASSIGNED_MAX_LENGTH,
+  TRACK_SIDE_STATUSES,
   type ActivityType,
   type SectionKind,
   type SectionReferenceKind,
-  type TaskStatus,
+  type TrackSideStatus,
 } from "@scope/contracts";
 import { ValidationError } from "../domain/errors.ts";
 
@@ -92,6 +94,15 @@ export const createProjectSchema = z.object({
   startDate: nullableDate.optional(),
   deadline: nullableDate.optional(),
 });
+
+export const importProjectCsvSchema = createProjectSchema
+  .extend({
+    csv: z
+      .string()
+      .min(1, { error: "Choose a CSV file." })
+      .max(2_000_000, { error: "The CSV file is too large." }),
+  })
+  .strict();
 
 const projectStatus = z.enum(["active", "completed", "archived"]);
 
@@ -203,7 +214,23 @@ export const reorderPhasesSchema = z.object({
 });
 
 const priority = z.enum(["low", "medium", "high"]);
-const status = z.enum(literals<TaskStatus>(TASK_STATUSES));
+/** Built-in or admin-created remark code; the service checks it against the catalogue. */
+const remarkStatus = z
+  .string()
+  .trim()
+  .min(1, { error: "Choose a remark." })
+  .max(64, { error: "That remark code is too long." });
+
+const trackSideStatus = z.enum(literals(TRACK_SIDE_STATUSES) as [TrackSideStatus, ...TrackSideStatus[]]);
+const nullableTrackAssigned = z.string().trim().max(TRACK_ASSIGNED_MAX_LENGTH).nullable();
+const trackFields = {
+  backendAssigned: nullableTrackAssigned.optional(),
+  backendAssigneeUuid: uuid.nullable().optional(),
+  backendStatus: trackSideStatus.nullable().optional(),
+  frontendAssigned: nullableTrackAssigned.optional(),
+  frontendAssigneeUuid: uuid.nullable().optional(),
+  frontendStatus: trackSideStatus.nullable().optional(),
+};
 
 export const createTaskSchema = z.object({
   sectionUuid: uuid,
@@ -212,6 +239,7 @@ export const createTaskSchema = z.object({
   dueDate: nullableDate.optional(),
   priority: priority.optional(),
   assigneeUuid: uuid.nullable().optional(),
+  ...trackFields,
 });
 
 export const updateTaskSchema = z
@@ -222,9 +250,10 @@ export const updateTaskSchema = z
     priority: priority.optional(),
     assigneeUuid: uuid.nullable().optional(),
     sectionUuid: uuid.optional(),
-    status: status.optional(),
+    status: remarkStatus.optional(),
     developerChecked: z.boolean().optional(),
     clientChecked: z.boolean().optional(),
+    ...trackFields,
   })
   .strict();
 
@@ -235,9 +264,40 @@ export const reorderTasksSchema = z.object({
 
 export const bulkUpdateTaskStatusSchema = z.object({
   sectionUuid: uuid,
-  status,
+  status: remarkStatus,
   taskUuids: z.array(uuid).min(1).max(1000).optional(),
 });
+
+export const createCustomTaskRemarkSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(2, { error: "Enter a remark label." })
+      .max(CUSTOM_TASK_REMARK_LABEL_MAX_LENGTH, { error: `Use at most ${CUSTOM_TASK_REMARK_LABEL_MAX_LENGTH} characters.` }),
+    color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/, { error: "Use a colour like #5b5b64." })
+      .optional(),
+  })
+  .strict();
+
+export const updateCustomTaskRemarkSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(2, { error: "Enter a remark label." })
+      .max(CUSTOM_TASK_REMARK_LABEL_MAX_LENGTH, { error: `Use at most ${CUSTOM_TASK_REMARK_LABEL_MAX_LENGTH} characters.` })
+      .optional(),
+    color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/, { error: "Use a colour like #5b5b64." })
+      .optional(),
+  })
+  .strict();
 
 export const addCommentSchema = z.object({
   body: z.string().trim().min(1, { error: "Write a comment." }).max(5000),

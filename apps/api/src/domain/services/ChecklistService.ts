@@ -13,6 +13,7 @@ import {
   type ReorderTasksInput,
   type Task,
   type TaskComment,
+  type TrackSideStatus,
   type UpdatePhaseInput,
   type UpdateSectionInput,
   type UpdateTaskInput,
@@ -24,6 +25,7 @@ import { toComment, toPhase, toSection, toSectionReference, toTask, type Actor, 
 import { repositories, type Repositories } from "../repositories/index.ts";
 import type { TaskPatch } from "../repositories/TaskRepository.ts";
 import { assertCanEdit, type ProjectService } from "./ProjectService.ts";
+import type { TaskRemarkService } from "./TaskRemarkService.ts";
 
 /**
  * Sections, tasks and comments. Every method authorizes through
@@ -34,6 +36,7 @@ export class ChecklistService {
   constructor(
     private readonly db: Database,
     private readonly projects: ProjectService,
+    private readonly remarks: TaskRemarkService,
   ) {}
 
   // ---- sections -----------------------------------------------------------
@@ -189,6 +192,20 @@ export class ChecklistService {
       const section = await repos.sections.findByUuid(input.sectionUuid);
       if (!section || section.project_id !== project.id) throw new ValidationError([{ field: "sectionUuid", message: "The scope does not belong to this project." }]);
       const assigneeId = await this.resolveAssignee(repos, project.id, input.assigneeUuid ?? null);
+      const backend = await this.resolveTrackSide(repos, project.id, {
+        assigned: input.backendAssigned,
+        assigneeUuid: input.backendAssigneeUuid,
+        status: input.backendStatus,
+        assignedField: "backendAssigned",
+        assigneeField: "backendAssigneeUuid",
+      });
+      const frontend = await this.resolveTrackSide(repos, project.id, {
+        assigned: input.frontendAssigned,
+        assigneeUuid: input.frontendAssigneeUuid,
+        status: input.frontendStatus,
+        assignedField: "frontendAssigned",
+        assigneeField: "frontendAssigneeUuid",
+      });
       const task = await repos.tasks.create({
         projectId: project.id,
         sectionId: section.id,
@@ -198,6 +215,12 @@ export class ChecklistService {
         priority: input.priority ?? "medium",
         assigneeId,
         position: await repos.tasks.nextPosition(section.id),
+        backendAssigned: backend.assigned,
+        backendAssigneeId: backend.assigneeId,
+        backendStatus: backend.status,
+        frontendAssigned: frontend.assigned,
+        frontendAssigneeId: frontend.assigneeId,
+        frontendStatus: frontend.status,
       });
       await repos.activity.record({ projectId: project.id, actorId: actor.id, action: "task.created", subject: task.title });
       await this.refreshCompletion(repos, project.id, actor);
@@ -227,6 +250,17 @@ export class ChecklistService {
         }
       }
 
+      await this.applyTrackSidePatch(repos, projectId, patch, "backend", {
+        assigned: input.backendAssigned,
+        assigneeUuid: input.backendAssigneeUuid,
+        status: input.backendStatus,
+      });
+      await this.applyTrackSidePatch(repos, projectId, patch, "frontend", {
+        assigned: input.frontendAssigned,
+        assigneeUuid: input.frontendAssigneeUuid,
+        status: input.frontendStatus,
+      });
+
       if (input.sectionUuid !== undefined && input.sectionUuid !== task.section_uuid) {
         const section = await repos.sections.findByUuid(input.sectionUuid);
         if (!section || section.project_id !== projectId) throw new ValidationError([{ field: "sectionUuid", message: "The scope does not belong to this project." }]);
@@ -235,6 +269,9 @@ export class ChecklistService {
       }
 
       if (input.status !== undefined && input.status !== task.status) {
+        if (!(await this.remarks.isAllowedStatus(input.status))) {
+          throw new ValidationError([{ field: "status", message: "That remark is not available." }]);
+        }
         patch.status = input.status;
         await log("task.status_changed", { from: task.status, to: input.status });
       }
@@ -288,6 +325,9 @@ export class ChecklistService {
   async bulkUpdateTaskStatus(actor: Actor, projectUuid: string, input: BulkUpdateTaskStatusInput): Promise<Task[]> {
     return this.db.transaction(async (tx) => {
       const { project } = await this.projects.requireEditable(actor, projectUuid, tx);
+      if (!(await this.remarks.isAllowedStatus(input.status))) {
+        throw new ValidationError([{ field: "status", message: "That remark is not available." }]);
+      }
       const repos = repositories(tx);
       const section = await repos.sections.findByUuid(input.sectionUuid);
       if (!section || section.project_id !== project.id) throw new ValidationError([{ field: "sectionUuid", message: "The scope does not belong to this project." }]);
@@ -464,12 +504,75 @@ export class ChecklistService {
   }
 
   /** Assignees must be project members (or null to unassign). */
-  private async resolveAssignee(repos: Repositories, projectId: number, assigneeUuid: string | null): Promise<number | null> {
+  private async resolveAssignee(repos: Repositories, projectId: number, assigneeUuid: string | null, field = "assigneeUuid"): Promise<number | null> {
     if (!assigneeUuid) return null;
     const user = await repos.users.findByUuid(assigneeUuid);
-    if (!user) throw new ValidationError([{ field: "assigneeUuid", message: "Unknown user." }]);
+    if (!user) throw new ValidationError([{ field, message: "Unknown user." }]);
     const role = await repos.projects.memberRole(projectId, user.id);
-    if (!role) throw new ValidationError([{ field: "assigneeUuid", message: "Assignee must be a project member." }]);
+    if (!role) throw new ValidationError([{ field, message: "Assignee must be a project member." }]);
     return user.id;
+  }
+
+  private async resolveTrackSide(
+    repos: Repositories,
+    projectId: number,
+    input: {
+      assigned?: string | null;
+      assigneeUuid?: string | null;
+      status?: TrackSideStatus | null;
+      assignedField: string;
+      assigneeField: string;
+    },
+  ): Promise<{ assigned: string | null; assigneeId: number | null; status: TrackSideStatus | null }> {
+    let assigneeId: number | null = null;
+    let assigned = input.assigned === undefined ? null : input.assigned?.trim() || null;
+    if (input.assigneeUuid) {
+      assigneeId = await this.resolveAssignee(repos, projectId, input.assigneeUuid, input.assigneeField);
+      const user = await repos.users.findByUuid(input.assigneeUuid);
+      if (!assigned) assigned = user?.name ?? null;
+    }
+    return { assigned, assigneeId, status: input.status ?? null };
+  }
+
+  private async applyTrackSidePatch(
+    repos: Repositories,
+    projectId: number,
+    patch: TaskPatch,
+    side: "backend" | "frontend",
+    input: {
+      assigned?: string | null;
+      assigneeUuid?: string | null;
+      status?: TrackSideStatus | null;
+    },
+  ): Promise<void> {
+    if (input.assigned === undefined && input.assigneeUuid === undefined && input.status === undefined) return;
+    const assigneeField = side === "backend" ? "backendAssigneeUuid" : "frontendAssigneeUuid";
+    if (input.assigneeUuid !== undefined) {
+      const assigneeId = await this.resolveAssignee(repos, projectId, input.assigneeUuid, assigneeField);
+      if (side === "backend") patch.backendAssigneeId = assigneeId;
+      else patch.frontendAssigneeId = assigneeId;
+      if (input.assigneeUuid && input.assigned === undefined) {
+        const user = await repos.users.findByUuid(input.assigneeUuid);
+        if (side === "backend") patch.backendAssigned = user?.name ?? null;
+        else patch.frontendAssigned = user?.name ?? null;
+      } else if (!input.assigneeUuid && input.assigned === undefined) {
+        if (side === "backend") patch.backendAssigned = null;
+        else patch.frontendAssigned = null;
+      }
+    }
+    if (input.assigned !== undefined) {
+      const text = input.assigned?.trim() || null;
+      if (side === "backend") {
+        patch.backendAssigned = text;
+        if (input.assigneeUuid === undefined) patch.backendAssigneeId = null;
+      } else {
+        patch.frontendAssigned = text;
+        if (input.assigneeUuid === undefined) patch.frontendAssigneeId = null;
+      }
+    }
+    if (input.status !== undefined) {
+      if (side === "backend") patch.backendStatus = input.status;
+      else patch.frontendStatus = input.status;
+    }
   }
 }

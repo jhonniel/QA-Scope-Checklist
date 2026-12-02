@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { TASK_STATUSES, TASK_STATUS_LABELS, type Task, type TaskStatus } from "@scope/contracts";
+import type { Task, TaskRemarkOption } from "@scope/contracts";
 import { Checkbox, ConfirmDialog, Select } from "@/design-system";
-import { TASK_STATUS_META } from "@/lib/taskStatus";
+import { remarkMeta, systemRemarkOptions } from "@/lib/taskStatus";
 
 export interface BulkStatusControlProps {
   selectedTasks: Task[];
@@ -10,16 +10,17 @@ export interface BulkStatusControlProps {
   onToggleAll: () => void;
   /** Lowercase "scope" or "revision". */
   noun: string;
-  onApply: (status: TaskStatus, taskUuids: string[]) => Promise<void> | void;
+  remarks?: TaskRemarkOption[];
+  onApply: (status: string, taskUuids: string[]) => Promise<void> | void;
 }
 
 /** Pick tasks, then apply one remarks status to that selection. */
-export function BulkStatusControl({ selectedTasks, visibleCount, allSelected, onToggleAll, noun, onApply }: BulkStatusControlProps) {
-  const [pending, setPending] = useState<TaskStatus | null>(null);
+export function BulkStatusControl({ selectedTasks, visibleCount, allSelected, onToggleAll, noun, remarks, onApply }: BulkStatusControlProps) {
+  const options = remarks && remarks.length > 0 ? remarks : systemRemarkOptions();
+  const [pending, setPending] = useState<string | null>(null);
   const count = selectedTasks.length;
-  const label = pending ? TASK_STATUS_META[pending].label : "";
-  const description =
-    count === 1 ? `Set this task to ${label}?` : `Set ${count} selected tasks to ${label}?`;
+  const label = pending ? remarkMeta(pending, options).label : "";
+  const description = count === 1 ? `Set this task to ${label}?` : `Set ${count} selected tasks to ${label}?`;
 
   if (visibleCount === 0) return null;
 
@@ -31,7 +32,7 @@ export function BulkStatusControl({ selectedTasks, visibleCount, allSelected, on
           value=""
           disabled={count === 0}
           onChange={(e) => {
-            const next = e.target.value as TaskStatus;
+            const next = e.target.value;
             if (!next || count === 0) return;
             setPending(next);
           }}
@@ -40,9 +41,9 @@ export function BulkStatusControl({ selectedTasks, visibleCount, allSelected, on
           <option value="" disabled>
             Set status…
           </option>
-          {TASK_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {TASK_STATUS_LABELS[status]}
+          {options.map((option) => (
+            <option key={option.code} value={option.code}>
+              {option.label}
             </option>
           ))}
         </Select>

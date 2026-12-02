@@ -21,6 +21,7 @@ export const routes = {
   adminAudit: () => "/admin/audit",
   adminProductivity: () => "/admin/productivity",
   adminErrors: () => "/admin/errors",
+  adminRemarks: () => "/admin/remarks",
 
   /** Public share page (no sign-in). */
   share: (token: string) => `/s/${encodeURIComponent(token)}`,

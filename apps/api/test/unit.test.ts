@@ -103,6 +103,13 @@ describe("migration SQL rendering", () => {
     assert.match(renderSql(sql, "mysql"), /MODIFY COLUMN name VARCHAR\(500\) NOT NULL/);
     assert.match(renderSql(sql, "sqlite"), /SELECT 1/);
   });
+
+  it("widens task status per dialect", () => {
+    const sql = "{{WIDEN_TASK_STATUS}};";
+    assert.match(renderSql(sql, "postgres"), /ALTER COLUMN status TYPE VARCHAR\(64\)/);
+    assert.match(renderSql(sql, "mysql"), /MODIFY COLUMN status VARCHAR\(64\)/);
+    assert.match(renderSql(sql, "sqlite"), /SELECT 1/);
+  });
 });
 
 describe("database configuration gate", () => {
@@ -380,7 +387,8 @@ describe("request validation", () => {
       sectionUuid: "c3c30000-0000-4000-8000-000000000001",
       status: "for_qa",
     });
-    assert.throws(() => parse(bulkUpdateTaskStatusSchema, { sectionUuid: "c3c30000-0000-4000-8000-000000000001", status: "nope" }), ValidationError);
+    assert.equal(parse(bulkUpdateTaskStatusSchema, { sectionUuid: "c3c30000-0000-4000-8000-000000000001", status: "c_waiting" }).status, "c_waiting");
+    assert.throws(() => parse(bulkUpdateTaskStatusSchema, { sectionUuid: "c3c30000-0000-4000-8000-000000000001", status: "" }), ValidationError);
     assert.throws(() => parse(bulkUpdateTaskStatusSchema, { sectionUuid: "c3c30000-0000-4000-8000-000000000001", status: "done", taskUuids: [] }), ValidationError);
     assert.deepEqual(parse(updateProjectShareSchema, { enabled: true, publicSectionUuids: [] }), { enabled: true, publicSectionUuids: [] });
     assert.throws(() => parse(updateProjectShareSchema, {}), ValidationError);

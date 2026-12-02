@@ -348,9 +348,9 @@ export function revisionAsOf(section: Pick<ChecklistSection, "kind" | "revisionD
 export type TaskPriority = "low" | "medium" | "high";
 
 /**
- * Task "remarks" status, picked from a fixed list. Order matches the
- * delivery workflow and is the order shown in pickers and legends.
- * Stored as VARCHAR; labels live in the frontend (`lib/taskStatus.ts`).
+ * Built-in task "remarks" status codes. Order matches the delivery workflow
+ * and is the order shown in pickers and legends. Stored as VARCHAR on `tasks.status`;
+ * administrators may also create custom remark codes (see `TaskRemarkOption`).
  */
 export type TaskStatus =
   | "not_started"
@@ -379,7 +379,7 @@ export const TASK_STATUSES: readonly TaskStatus[] = [
   "not_applicable",
 ];
 
-/** Statuses that count as resolved for progress and "Done" filters. */
+/** Statuses that count as resolved for progress and "Done" filters. Custom remarks never count as resolved. */
 export const RESOLVED_TASK_STATUSES: readonly TaskStatus[] = ["done_for_production", "done", "completed", "not_applicable"];
 
 /** Human-readable status labels — shared by the UI chips and the exported document's "Remarks" column. */
@@ -397,6 +397,34 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   not_applicable: "Not Applicable",
 };
 
+/** Max length for a custom remark label (admin-created). */
+export const CUSTOM_TASK_REMARK_LABEL_MAX_LENGTH = 80;
+
+/** One entry in the remarks picker: a built-in status or an admin-created custom remark. */
+export interface TaskRemarkOption {
+  /** Value stored on `tasks.status`. Built-in codes match `TaskStatus`; custom codes are `c_…`. */
+  code: string;
+  label: string;
+  /** Dot/chip colour as `#rrggbb`. */
+  color: string;
+  isSystem: boolean;
+  /** Only built-in resolved statuses are true; custom remarks are always false. */
+  isResolved: boolean;
+  /** Present for custom remarks only. */
+  uuid: Uuid | null;
+}
+
+export interface CreateCustomTaskRemarkInput {
+  label: string;
+  /** Optional `#rrggbb`; server picks a default when omitted. */
+  color?: string;
+}
+
+export interface UpdateCustomTaskRemarkInput {
+  label?: string;
+  color?: string;
+}
+
 /** Which party ticked the "Checked by" box. */
 export type TaskCheckSide = "developer" | "client";
 
@@ -406,18 +434,58 @@ export interface TaskCheck {
   checkedAt: IsoDateTime;
 }
 
+/**
+ * Backend / Frontend work-track status (separate from Remarks `TaskStatus`).
+ * Shown to signed-in members only — never on the public share.
+ */
+export type TrackSideStatus = "pending" | "done" | "in_development" | "for_qa" | "on_hold" | "backlog";
+
+export const TRACK_SIDE_STATUSES: readonly TrackSideStatus[] = [
+  "pending",
+  "done",
+  "in_development",
+  "for_qa",
+  "on_hold",
+  "backlog",
+];
+
+export const TRACK_SIDE_STATUS_LABELS: Record<TrackSideStatus, string> = {
+  pending: "Pending",
+  done: "Done",
+  in_development: "In Development",
+  for_qa: "For QA",
+  on_hold: "ONHOLD",
+  backlog: "Backlog",
+};
+
+export const TRACK_ASSIGNED_MAX_LENGTH = 120;
+
+/** One side of the internal Backend / Frontend track on a task. */
+export interface TaskTrackSide {
+  /** Free-text name (CSV import or typed). Cleared when empty. */
+  assigned: string | null;
+  /** Linked project member when chosen from the roster; null for free-text only. */
+  assignee: UserSummary | null;
+  status: TrackSideStatus | null;
+}
+
 export interface Task {
   uuid: Uuid;
   projectUuid: Uuid;
   sectionUuid: Uuid;
   title: string;
   description: string | null;
-  status: TaskStatus;
+  /** Built-in `TaskStatus` or an admin-created custom remark code. */
+  status: string;
   developerCheck: TaskCheck | null;
   clientCheck: TaskCheck | null;
   dueDate: IsoDate | null;
   priority: TaskPriority;
   assignee: UserSummary | null;
+  /** Internal Backend track — members only; nulls on public share. */
+  backend: TaskTrackSide;
+  /** Internal Frontend track — members only; nulls on public share. */
+  frontend: TaskTrackSide;
   /** Zero-based ordering inside the section. */
   position: number;
   commentCount: number;
@@ -657,13 +725,16 @@ export type AdminAuditAction =
   | "user.sessions_revoked"
   | "user.password_reset_sent"
   | "user.password_changed"
-  | "project.restored";
+  | "project.restored"
+  | "remark.created"
+  | "remark.updated"
+  | "remark.deleted";
 
 export interface AdminAuditEntry {
   uuid: Uuid;
   actor: UserSummary;
   action: AdminAuditAction;
-  targetType: "user" | "project";
+  targetType: "user" | "project" | "remark";
   /** Public identifier of the affected user or project. */
   targetUuid: Uuid;
   /** Human-readable subject, e.g. the user's name or the project name. */
@@ -929,6 +1000,12 @@ export interface CreateProjectInput {
   deadline?: IsoDate | null;
 }
 
+/** Create a project from a PO checklist CSV (Item Description / PO Statuses template). */
+export interface ImportProjectCsvInput extends CreateProjectInput {
+  /** Raw CSV text (UTF-8). */
+  csv: string;
+}
+
 export type UpdateProjectInput = Partial<CreateProjectInput> & {
   status?: ProjectStatus;
 };
@@ -975,11 +1052,18 @@ export interface CreateTaskInput {
   dueDate?: IsoDate | null;
   priority?: TaskPriority;
   assigneeUuid?: Uuid | null;
+  backendAssigned?: string | null;
+  backendAssigneeUuid?: Uuid | null;
+  backendStatus?: TrackSideStatus | null;
+  frontendAssigned?: string | null;
+  frontendAssigneeUuid?: Uuid | null;
+  frontendStatus?: TrackSideStatus | null;
 }
 
 export type UpdateTaskInput = Partial<Omit<CreateTaskInput, "sectionUuid">> & {
   sectionUuid?: Uuid;
-  status?: TaskStatus;
+  /** Built-in `TaskStatus` or an admin-created custom remark code. */
+  status?: string;
   /**
    * Tick or clear a "Checked by" box. The server records the acting user and
    * timestamp; clients never send `checkedBy`/`checkedAt`.
@@ -997,7 +1081,8 @@ export interface ReorderTasksInput {
 /** Set remarks on every listed task in a scope (or every task in the scope). */
 export interface BulkUpdateTaskStatusInput {
   sectionUuid: Uuid;
-  status: TaskStatus;
+  /** Built-in `TaskStatus` or an admin-created custom remark code. */
+  status: string;
   /** When omitted, every task in the scope is updated. */
   taskUuids?: Uuid[];
 }
