@@ -49,4 +49,18 @@ describe("custom task remarks", () => {
     const tasks = data(await daniel.get(`/projects/${PROJECTS.portal}/tasks`));
     assert.equal(errorCode(await daniel.patch(`/tasks/${tasks[0].uuid}`, { status: "c_does_not_exist" })), "validation_failed");
   });
+
+  it("restores a soft-deleted remark when the same label is added again", async () => {
+    const created = data(await maya.post("/admin/task-remarks", { label: "Re-test", color: "#842029" }));
+    assert.equal(created.code, "c_re_test");
+    assert.equal((await maya.delete(`/admin/task-remarks/${created.uuid}`)).status, 200);
+
+    const restored = data(await maya.post("/admin/task-remarks", { label: "Re-test", color: "#2a4fd6" }));
+    assert.equal(restored.uuid, created.uuid);
+    assert.equal(restored.code, "c_re_test");
+    assert.equal(restored.color, "#2a4fd6");
+    assert.ok(data(await daniel.get("/task-remarks")).some((r: { code: string }) => r.code === "c_re_test"));
+
+    assert.equal(errorCode(await maya.post("/admin/task-remarks", { label: "Re-test" })), "conflict");
+  });
 });

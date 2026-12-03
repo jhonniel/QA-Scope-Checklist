@@ -4,28 +4,28 @@ Short current-state brief for the next agent. No secrets.
 
 ## Status
 
-Idle — Backend/Frontend track + CSV import done locally; not committed/deployed
+In progress — custom remark re-add after delete fixed locally; not committed/deployed
 
 ## Last updated
 
-2026-12-02
+2026-12-03
 
 ## Where we left off
 
-Tasks have an internal **Backend / Frontend** track (assigned + status), members-only — stripped on public share. Statuses: Pending, Done, In Development, For QA, ONHOLD, Backlog. Assigned is free text and/or a project member. Migration `0019_add_task_backend_frontend_track.sql`. CSV import reads Backend Assigned/Status + Frontend Assigned/Status. UI: task detail “Backend & Frontend” editors; list row shows BE/FE chips when signed in. Also still local: CSV project import + custom remarks (0018). Typecheck + import/share/checklist tests pass.
+User could not add custom remark **Re-test** on iscope. Prod error: `duplicate key … custom_task_remarks_code_unique` for `c_re_test` — remark was soft-deleted earlier but code stayed unique. Fix: `TaskRemarkService.create` restores soft-deleted same code; live duplicate → ConflictError. Test added. Local only — needs commit/push + iscope build/restart.
 
 ## Do next / Continue from here
 
-- When shipping: commit/push, iscope `git pull` + `npm run build` + `pm2 restart qa-scope-api` (migrations 0018–0019 on boot).
+- Commit/push when asked, then iscope: `git pull` + `npm run build` + `pm2 restart` (`PM2_HOME=/root/.pm2`, pm2 at laradock nvm path).
 - Do not `db:fresh`.
 
 ## Blockers / errors
 
-_None._
+_None locally._ Prod still broken until deploy.
 
 ## Last issue fixed
 
-Backend/Frontend Assigned + Status on tasks (user-only, not public); CSV maps those columns; statuses match PO chips.
+Re-adding deleted custom remark “Re-test” collided on soft-deleted `c_re_test` — restore path added.
 
 ## Key context
 
@@ -48,12 +48,9 @@ Backend/Frontend Assigned + Status on tasks (user-only, not public); CSV maps th
 
 ## Session scratch
 
-- Track: `Task.backend` / `Task.frontend` (`TaskTrackSide`), `TRACK_SIDE_STATUSES`, migration 0019.
-- CSV import + custom remarks may still be unshipped with this.
+- Soft-deleted remark codes still unique; create must restore or uniquify against all rows.
 
 ## Recent handoff history
 
-- 2026-12-02: Backend/Frontend track on tasks (0019); members-only; CSV + UI.
-- 2026-12-02: PO checklist CSV → project import (API + New project From CSV UI).
-- 2026-12-02: Admin-only custom Remarks (migration 0018 + admin tab).
-- 2026-12-01: Public share — hide Sign in on iscope after rebuild.
+- 2026-12-03: Fix re-add custom remark after soft-delete (`c_re_test`).
+- 2026-12-02: Deployed CSV import + Backend/Frontend + remarks to iscope.

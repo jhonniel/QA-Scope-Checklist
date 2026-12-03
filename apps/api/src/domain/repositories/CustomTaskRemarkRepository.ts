@@ -31,6 +31,20 @@ export class CustomTaskRemarkRepository {
     return this.db.queryOne<CustomTaskRemarkRow>(`${SELECT} WHERE code = ? AND deleted_at IS NULL`, [code]);
   }
 
+  /** Includes soft-deleted rows — codes stay unique forever. */
+  findByCode(code: string): Promise<CustomTaskRemarkRow | null> {
+    return this.db.queryOne<CustomTaskRemarkRow>(`${SELECT} WHERE code = ?`, [code]);
+  }
+
+  async restore(id: number, patch: { label: string; color: string; position: number }): Promise<CustomTaskRemarkRow> {
+    const at = nowSql();
+    await this.db.execute(
+      "UPDATE custom_task_remarks SET label = ?, color = ?, position = ?, deleted_at = NULL, updated_at = ? WHERE id = ?",
+      [patch.label, patch.color, patch.position, at, id],
+    );
+    return (await this.db.queryOne<CustomTaskRemarkRow>(`${SELECT} WHERE id = ?`, [id]))!;
+  }
+
   async nextPosition(): Promise<number> {
     const row = await this.db.queryOne<{ n: number | string | null }>(
       "SELECT MAX(position) AS n FROM custom_task_remarks WHERE deleted_at IS NULL",

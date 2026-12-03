@@ -102,9 +102,35 @@ export class TaskRemarkService {
     const label = normalizeLabel(input.label);
     const color = normalizeColor(input.color);
     const repos = repositories(this.db);
+    const position = await repos.customRemarks.nextPosition();
 
     let code = slugifyLabel(label);
-    if ((TASK_STATUSES as readonly string[]).includes(code) || (await repos.customRemarks.findLiveByCode(code))) {
+    const existing = await repos.customRemarks.findByCode(code);
+    if (existing && !existing.deleted_at) {
+      throw new ConflictError(`“${existing.label}” is already a remark.`);
+    }
+    // Soft-deleted same code → bring it back instead of colliding on the unique index.
+    if (existing?.deleted_at) {
+      const row = await repos.customRemarks.restore(existing.id, { label, color, position });
+      await repos.adminAudit.record({
+        actorId: actor.id,
+        action: "remark.created",
+        targetType: "remark",
+        targetUuid: row.uuid,
+        subject: row.label,
+        meta: { code: row.code, restored: true },
+      });
+      return {
+        code: row.code,
+        label: row.label,
+        color: row.color,
+        isSystem: false,
+        isResolved: false,
+        uuid: row.uuid,
+      };
+    }
+
+    if ((TASK_STATUSES as readonly string[]).includes(code)) {
       code = `${code}_${randomUUID().slice(0, 8)}`;
     }
 
@@ -113,7 +139,7 @@ export class TaskRemarkService {
       code,
       label,
       color,
-      position: await repos.customRemarks.nextPosition(),
+      position,
     });
     await repos.adminAudit.record({
       actorId: actor.id,
