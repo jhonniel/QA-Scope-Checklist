@@ -62,7 +62,8 @@ export class ActivityRepository {
    */
   listForTask(projectId: number, taskUuid: string, options: { subjectTitle?: string; limit?: number } = {}): Promise<ActivityRow[]> {
     const safeLimit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 200)));
-    const match: string[] = ["a.task_uuid = ?", "(a.meta IS NOT NULL AND a.meta LIKE ?)"];
+    // CONCAT('', meta) coerces JSON/JSONB to text so LIKE works on Postgres (jsonb ~~ text is invalid).
+    const match: string[] = ["a.task_uuid = ?", "(a.meta IS NOT NULL AND CONCAT('', a.meta) LIKE ?)"];
     const params: SqlParam[] = [projectId, taskUuid, `%"taskUuid":"${taskUuid}"%`];
     if (options.subjectTitle) {
       match.push(
