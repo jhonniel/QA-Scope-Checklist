@@ -34,6 +34,10 @@ All variables are documented in [`apps/api/.env.example`](../apps/api/.env.examp
 | `CLERK_CLOCK_SKEW_MS` | Clerk only. Allowed drift between the server clock and Clerk's when checking token `nbf`/`exp` (default 60000, max 300000). Clerk's SDK default of 5 s is tighter than many hosts manage; keep the host on NTP regardless — when tokens are rejected for clock reasons the API logs `[clerk] … the server clock is probably off`. |
 | `CLERK_JWT_KEY` | Optional, recommended. The instance's PEM "JWT public key" (Dashboard → API keys). Session tokens are then verified locally — no JWKS fetch, no dependency on Clerk being reachable per request. Quote the value so the line breaks survive (`\n` escapes also work). |
 | `SESSION_TTL_DAYS`, `SESSION_COOKIE`, `PASSWORD_RESET_TTL_MINUTES` | Defaults are fine (14 days, `scope_session`, 60 minutes). |
+| `RESEND_API_KEY` | Resend API key for password-reset, invitation, and activity e-mail. Required in production unless `ALLOW_CONSOLE_MAIL=true`. |
+| `MAIL_FROM` | Verified Resend sender, default `Scope Checklist <noreply@iscope.com>`. Required together with `RESEND_API_KEY`. |
+| `MAIL_ACTIVITY_NOTIFICATIONS` | E-mail every project member (except the actor) on each activity log entry. Default `true` (off under `NODE_ENV=test`). |
+| `ALLOW_CONSOLE_MAIL` | Production only waiver: keep logging reset/invite links to the server log instead of sending. |
 | `EXPORT_TIMEZONE` | IANA zone printed on "checked at" timestamps when a browser sends none (`Asia/Manila`). |
 | `PRODUCTIVITY_WEIGHTS` | Optional. Points per activity bucket for Admin → Productivity, e.g. `tasksCompleted=8,comments=2`; unlisted buckets keep their defaults (completed 5, checked 3, created 2, everything else 1). Buckets: `tasksCompleted`, `tasksChecked`, `tasksCreated`, `tasksUpdated`, `comments`, `exports`, `other`. A typo or non-integer refuses start-up. |
 | `WEB_DIST` | Path to `apps/web/dist` to serve the SPA from the API (`/app/apps/web/dist` in the image). |
@@ -42,7 +46,7 @@ All variables are documented in [`apps/api/.env.example`](../apps/api/.env.examp
 
 ### Start-up checks
 
-With `NODE_ENV=production` the server refuses to start (exit code 1, problems listed on stderr) when: `APP_URL` is not `https://`, `ALLOWED_ORIGINS` contains a localhost origin, `SESSION_SECURE` is not `true`, `DB_CLIENT=mysql` with an empty `DB_PASSWORD`, `DB_CLIENT=postgres` with neither `DB_PASSWORD` nor `DATABASE_URL`, or `DB_CLIENT=sqlite` without `ALLOW_SQLITE_IN_PRODUCTION=true`. An unknown `DB_CLIENT` or `DB_SSL` value is refused in every environment. In every environment it also refuses `AUTH_PROVIDER=clerk` without both Clerk keys, and in production Clerk development keys.
+With `NODE_ENV=production` the server refuses to start (exit code 1, problems listed on stderr) when: `APP_URL` is not `https://`, `ALLOWED_ORIGINS` contains a localhost origin, `SESSION_SECURE` is not `true`, `DB_CLIENT=mysql` with an empty `DB_PASSWORD`, `DB_CLIENT=postgres` with neither `DB_PASSWORD` nor `DATABASE_URL`, `DB_CLIENT=sqlite` without `ALLOW_SQLITE_IN_PRODUCTION=true`, or outbound mail still uses the console without `ALLOW_CONSOLE_MAIL=true` (set `RESEND_API_KEY` + `MAIL_FROM`). An unknown `DB_CLIENT` or `DB_SSL` value is refused in every environment. In every environment it also refuses `AUTH_PROVIDER=clerk` without both Clerk keys, and in production Clerk development keys.
 
 ### Clerk — development
 
@@ -105,7 +109,7 @@ server {
 - **Shutdown**: `SIGTERM`/`SIGINT` stop accepting connections, let in-flight requests finish (10 s grace), close the database pool and exit 0 — safe for rolling restarts.
 - **Logs**: stdout/stderr only. Lines are prefixed `[api]`, `[db]`, `[mail]`, `[http]`. Unhandled errors are logged with a stack on the server and returned to clients as `500 server_error` with a generic message and no details.
 - **Rate limits**: in-process fixed windows per IP — register and forgot-password 10 / 15 min, reset-password and invitation redemption 20 / 15 min, login 5 failures per e-mail+IP / 15 min. They are per process; move to a shared store (Redis) if you run more than one replica and need the limits to be global.
-- **E-mail**: the shipped `ConsoleMailService` prints reset and invitation links to the log. For real delivery implement `MailService` (one `send()` method) for your provider (SMTP, SES, SendGrid…) and construct it in `server.ts`. Until then operators can copy the link from the log.
+- **E-mail**: set `RESEND_API_KEY` and `MAIL_FROM` (verified Resend sender, e.g. `Scope Checklist <noreply@your-domain.com>`). The API uses `ResendMailService` automatically. Without those keys, `ConsoleMailService` prints reset and invitation links to the log — allowed in production only with `ALLOW_CONSOLE_MAIL=true`.
 - **Scaling**: the process is stateless apart from the in-memory rate limiters; sessions live in the database, so several replicas behind one load balancer work.
 
 ## Security checklist
@@ -120,7 +124,7 @@ server {
 - [ ] Secrets (`DB_PASSWORD`) live in the host's secret store or environment — the Docker image contains no `.env` file. Do not put Clerk keys in the Docker env.
 - [ ] Backups scheduled and a restore has been rehearsed.
 - [ ] `apps/web/.env.production` sets `VITE_API_URL=/api` (or your API origin) so the mock API and sample fixtures are excluded from the build.
-- [ ] A real `MailService` is wired, or operators know that reset links appear in the server log.
+- [ ] `RESEND_API_KEY` + `MAIL_FROM` are set (or `ALLOW_CONSOLE_MAIL=true` and operators know reset/invite links appear in the server log).
 
 ## Continuous integration
 

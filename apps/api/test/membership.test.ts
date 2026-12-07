@@ -153,4 +153,30 @@ describe("membership and invitations", () => {
     const activity = data(await daniel.get(`/activity?project=${PROJECTS.hr}&type=members&page=1&perPage=5`));
     assert.ok(activity.some((a: any) => a.action === "project.ownership_transferred"));
   });
+
+  it("lets clients edit tasks and stamps last editor, but not share or invite", async () => {
+    const created = data(await daniel.post("/projects", { name: "Client Role Lab" }));
+    const invite = data(await daniel.post(`/projects/${created.uuid}/invitations`, { email: USERS.priya.email, role: "client" }));
+    assert.equal(invite.role, "client");
+    const joined = data(await priya.post(`/invitations/${invite.uuid}/accept`));
+    assert.equal(joined.members.find((m: any) => m.user.uuid === USERS.priya.uuid)?.role, "client");
+
+    const sections = data(await priya.get(`/projects/${created.uuid}/sections`));
+    const task = data(await priya.post(`/projects/${created.uuid}/tasks`, { sectionUuid: sections[0].uuid, title: "Client-authored item" }));
+    assert.equal(task.updatedBy?.uuid, USERS.priya.uuid);
+
+    const updated = data(await priya.patch(`/tasks/${task.uuid}`, { status: "for_qa" }));
+    assert.equal(updated.status, "for_qa");
+    assert.equal(updated.updatedBy?.uuid, USERS.priya.uuid);
+
+    const project = data(await daniel.get(`/projects/${created.uuid}`));
+    assert.equal(project.updatedBy?.uuid, USERS.priya.uuid);
+
+    assert.equal((await priya.get(`/projects/${created.uuid}/share`)).status, 403);
+    assert.equal((await priya.post(`/projects/${created.uuid}/invitations`, { email: "client.peer@example.com", role: "viewer" })).status, 403);
+
+    const activity = data(await daniel.get(`/activity?project=${created.uuid}&type=tasks&page=1&perPage=20`));
+    assert.ok(activity.some((a: any) => a.action === "task.created" && a.actor.uuid === USERS.priya.uuid));
+    assert.ok(activity.some((a: any) => a.action === "task.status_changed" && a.actor.uuid === USERS.priya.uuid));
+  });
 });

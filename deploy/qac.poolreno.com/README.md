@@ -79,6 +79,7 @@ That creates the preloaded administrator (`admin@qac.poolreno.com` / `Admin1234!
 - [ ] `api.env` has a strong `DB_PASSWORD`, mode 600, and is not in git (`git status` shows nothing under `deploy/`).
 - [ ] `https://qac.poolreno.com` loads, `/api/health` is `ok`, HSTS header present, http redirects to https.
 - [ ] Sign-in is e-mail + password (`AUTH_PROVIDER=session`); no Clerk keys in `api.env`.
+- [ ] `RESEND_API_KEY` and `MAIL_FROM` set (verified Resend domain), or `ALLOW_CONSOLE_MAIL=true` knowing reset/invite links only appear in the API log.
 - [ ] Administrator seeded and visible in Admin → Users; no sample accounts (`maya@infosoft.ph` etc.) exist.
 - [ ] Backup cron in place and a restore tested.
 - [ ] `apps/api/assets/infosoft-logo.png` (and `apps/web/public/infosoft-logo.png`) replaced with the high-resolution letterhead before the first client export.

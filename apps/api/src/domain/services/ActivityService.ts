@@ -1,13 +1,13 @@
 import type { ActivityAction, ActivityLog, ActivityType, Paginated } from "@scope/contracts";
 import type { Database } from "../../db/database.ts";
-import { ForbiddenError } from "../errors.ts";
+import { ForbiddenError, NotFoundError } from "../errors.ts";
 import { toActivity, type Actor } from "../models.ts";
 import { repositories } from "../repositories/index.ts";
 import type { ProjectService } from "./ProjectService.ts";
 
 /** Which actions each coarse history filter covers. `all` = no filter. */
 export const ACTIVITY_TYPE_ACTIONS: Record<Exclude<ActivityType, "all">, readonly ActivityAction[]> = {
-  tasks: ["task.created", "task.updated", "task.status_changed", "task.deleted", "task.assigned"],
+  tasks: ["task.created", "task.updated", "task.status_changed", "task.deleted", "task.assigned", "task.attachment_added", "task.attachment_deleted"],
   checks: ["task.checked", "task.unchecked"],
   comments: ["comment.added", "section.note_added", "section.link_added", "section.reference_deleted"],
   members: ["member.invited", "member.joined", "member.removed", "member.left", "member.role_changed", "member.invitation_declined", "member.invitation_revoked", "project.ownership_transferred"],
@@ -48,6 +48,20 @@ export class ActivityService {
 
     const { rows, total } = await repos.activity.page(scope, { page, perPage, actions });
     return { items: rows.map(toActivity), page, perPage, total, totalPages: Math.max(1, Math.ceil(total / perPage)) };
+  }
+
+  /**
+   * Per-task history for anyone who can view the project (not owner-only).
+   * Guests on the public share do not use this endpoint.
+   */
+  async listForTask(actor: Actor, taskUuid: string, limit = 500): Promise<ActivityLog[]> {
+    const repos = repositories(this.db);
+    const task = await repos.tasks.findByUuid(taskUuid);
+    if (!task) throw new NotFoundError("Task");
+    const project = await repos.projects.findById(task.project_id);
+    if (!project) throw new NotFoundError("Task");
+    await this.projects.requireViewable(actor, project.uuid);
+    return (await repos.activity.listForTask(project.id, task.uuid, { subjectTitle: task.title, limit })).map(toActivity);
   }
 
   /**

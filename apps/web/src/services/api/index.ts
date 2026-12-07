@@ -4,7 +4,7 @@ import { mockApi } from "@/services/mock/mockApi";
 
 export type { ScopeApi, ExportedFile } from "./types";
 export { ApiError } from "./ApiError";
-export { onUnauthorized, setAuthTokenProvider } from "./httpApi";
+export { attachmentContentUrl, onUnauthorized, setAuthTokenProvider } from "./httpApi";
 
 /**
  * Single entry point for data access. Components and the store import `api`

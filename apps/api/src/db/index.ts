@@ -1,4 +1,5 @@
 import { config } from "../config.ts";
+import { withAfterCommit } from "./afterCommit.ts";
 import type { Database } from "./database.ts";
 import { createMysqlDatabase } from "./drivers/mysql.ts";
 import { createPostgresDatabase } from "./drivers/postgres.ts";
@@ -9,21 +10,23 @@ export { fromSqlDate, fromSqlDateTime, nowSql, toBool, toSqlDateTime } from "./d
 
 /** Build the configured database connection. One instance per process. */
 export function createDatabase(): Database {
+  let db: Database;
   if (config.db.client === "postgres") {
-    return createPostgresDatabase(
+    db = createPostgresDatabase(
       config.db.url
         ? { connectionString: config.db.url, ssl: config.db.ssl }
         : { host: config.db.host, port: config.db.port, user: config.db.user, password: config.db.password, database: config.db.database, ssl: config.db.ssl },
     );
-  }
-  if (config.db.client === "mysql") {
-    return createMysqlDatabase({
+  } else if (config.db.client === "mysql") {
+    db = createMysqlDatabase({
       host: config.db.host,
       port: config.db.port,
       user: config.db.user,
       password: config.db.password,
       database: config.db.database,
     });
+  } else {
+    db = createSqliteDatabase(config.db.file, config.packageRoot);
   }
-  return createSqliteDatabase(config.db.file, config.packageRoot);
+  return withAfterCommit(db);
 }

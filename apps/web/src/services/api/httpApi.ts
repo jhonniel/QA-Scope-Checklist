@@ -1,4 +1,15 @@
-import type { ActivityLog, ApiFailure, ApiResponse, ApiSuccess, Paginated, Uuid } from "@scope/contracts";
+import {
+  TASK_MEDIA_DEFAULT_CHUNK_BYTES,
+  type ActivityLog,
+  type ApiFailure,
+  type ApiResponse,
+  type ApiSuccess,
+  type InitiateTaskUploadInput,
+  type Paginated,
+  type TaskAttachment,
+  type TaskUploadSession,
+  type Uuid,
+} from "@scope/contracts";
 import type { ExportedFile, ScopeApi } from "./types";
 import { ApiError } from "./ApiError";
 
@@ -189,6 +200,7 @@ export function createHttpApi(baseUrl: string): ScopeApi {
         totalPages: meta.totalPages ?? 1,
       };
     },
+    listTaskActivity: (taskUuid) => get(`/tasks/${taskUuid}/activity`),
 
     listProjectInvitations: (projectUuid) => get(`/projects/${projectUuid}/invitations`),
     inviteMember: (projectUuid, input) => post(`/projects/${projectUuid}/invitations`, input),
@@ -244,7 +256,66 @@ export function createHttpApi(baseUrl: string): ScopeApi {
     reorderTasks: (projectUuid, input) => post(`/projects/${projectUuid}/tasks/reorder`, input),
     bulkUpdateTaskStatus: (projectUuid, input) => post(`/projects/${projectUuid}/tasks/status`, input),
     addComment: (taskUuid, body) => post(`/tasks/${taskUuid}/comments`, { body }),
+    async uploadTaskAttachment(taskUuid, file, onProgress) {
+      const initiateBody: InitiateTaskUploadInput = {
+        fileName: file.name,
+        contentType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        chunkSize: TASK_MEDIA_DEFAULT_CHUNK_BYTES,
+      };
+      const session = await post<TaskUploadSession>(`/tasks/${taskUuid}/attachments/uploads`, initiateBody);
+      const chunkSize = session.chunkSize;
+      for (let index = 0; index < session.chunkCount; index += 1) {
+        const start = index * chunkSize;
+        const end = Math.min(file.size, start + chunkSize);
+        const chunk = file.slice(start, end);
+        await putBinary(`/tasks/${taskUuid}/attachments/uploads/${session.uuid}/chunks/${index}`, chunk);
+        onProgress?.((index + 1) / session.chunkCount);
+      }
+      return post<TaskAttachment>(`/tasks/${taskUuid}/attachments/uploads/${session.uuid}/complete`);
+    },
+    deleteTaskAttachment: (taskUuid, attachmentUuid) => del<null>(`/tasks/${taskUuid}/attachments/${attachmentUuid}`).then(() => undefined),
     addSectionReference: (sectionUuid, input) => post(`/sections/${sectionUuid}/references`, input),
     deleteSectionReference: (sectionUuid, referenceUuid) => del<null>(`/sections/${sectionUuid}/references/${referenceUuid}`).then(() => undefined),
   };
+
+  async function putBinary(path: string, body: Blob): Promise<void> {
+    let response: Response;
+    try {
+      const token = tokenProvider ? await tokenProvider().catch(() => null) : null;
+      response = await fetch(base + path, {
+        method: "PUT",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/octet-stream",
+          "X-Requested-With": "XMLHttpRequest",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body,
+      });
+    } catch {
+      throw new ApiError(0, "network_error", "Cannot reach the server. Check your connection and try again.");
+    }
+    const text = await response.text();
+    let payload: ApiResponse<unknown> | null = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text) as ApiResponse<unknown>;
+      } catch {
+        payload = null;
+      }
+    }
+    if (!response.ok || !payload || !payload.success) {
+      const failure = payload && !payload.success ? payload : null;
+      throw new ApiError(response.status, failure?.error.code ?? "request_failed", failure?.error.message ?? "Upload failed.", failure?.error.fields);
+    }
+  }
+}
+
+/** Resolve an attachment `url` (API-relative) against the configured API base. */
+export function attachmentContentUrl(url: string): string {
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) return url;
+  const apiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") ?? "/api";
+  return `${apiUrl}${url.startsWith("/") ? url : `/${url}`}`;
 }

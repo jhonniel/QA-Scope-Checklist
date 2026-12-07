@@ -21,7 +21,7 @@ import {
 import type { Database, Queryable } from "../../db/database.ts";
 import { nowSql } from "../../db/database.ts";
 import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
-import { toComment, toPhase, toSection, toSectionReference, toTask, type Actor, type SectionRow, type TaskRow } from "../models.ts";
+import { parseTaskTags, toAttachment, toComment, toPhase, toSection, toSectionReference, toTask, type Actor, type SectionRow, type TaskRow } from "../models.ts";
 import { repositories, type Repositories } from "../repositories/index.ts";
 import type { TaskPatch } from "../repositories/TaskRepository.ts";
 import { assertCanEdit, type ProjectService } from "./ProjectService.ts";
@@ -76,7 +76,7 @@ export class ChecklistService {
           subject: section.title,
         });
       }
-      await repos.projects.touch(project.id);
+      await repos.projects.touch(project.id, actor.id);
       return this.presentSection(repos, section);
     });
   }
@@ -93,7 +93,7 @@ export class ChecklistService {
         revisionDate: input.revisionDate,
       });
       await repos.activity.record({ projectId, actorId: actor.id, action: "section.updated", subject: updated.title, meta: input.kind && input.kind !== section.kind ? { kind: input.kind } : undefined });
-      await repos.projects.touch(projectId);
+      await repos.projects.touch(projectId, actor.id);
       return this.presentSection(repos, updated);
     });
   }
@@ -107,7 +107,7 @@ export class ChecklistService {
       if (remaining.length <= 1) throw new ConflictError("A project needs at least one scope or revision. Rename this one instead.");
       const taskCount = await repos.sections.softDelete(section.id);
       await repos.activity.record({ projectId, actorId: actor.id, action: "section.deleted", subject: section.title, meta: { taskCount } });
-      await repos.projects.touch(projectId);
+      await repos.projects.touch(projectId, actor.id);
     });
   }
 
@@ -117,7 +117,7 @@ export class ChecklistService {
       const repos = repositories(tx);
       const ids = await repos.sections.idsForUuids(project.id, input.orderedSectionUuids);
       await repos.sections.reorder(ids);
-      await repos.projects.touch(project.id);
+      await repos.projects.touch(project.id, actor.id);
       return this.presentSections(repos, await repos.sections.listByProject(project.id));
     });
   }
@@ -141,7 +141,7 @@ export class ChecklistService {
         position,
       });
       await repos.activity.record({ projectId: project.id, actorId: actor.id, action: "phase.created", subject: phase.title });
-      await repos.projects.touch(project.id);
+      await repos.projects.touch(project.id, actor.id);
       return toPhase(phase);
     });
   }
@@ -152,7 +152,7 @@ export class ChecklistService {
       const { phase, projectId } = await this.requireEditablePhase(actor, phaseUuid, tx);
       const updated = await repos.phases.update(phase.id, input);
       await repos.activity.record({ projectId, actorId: actor.id, action: "phase.updated", subject: updated.title });
-      await repos.projects.touch(projectId);
+      await repos.projects.touch(projectId, actor.id);
       return toPhase(updated);
     });
   }
@@ -163,7 +163,7 @@ export class ChecklistService {
       const { phase, projectId } = await this.requireEditablePhase(actor, phaseUuid, tx);
       await repos.phases.softDelete(phase.id);
       await repos.activity.record({ projectId, actorId: actor.id, action: "phase.deleted", subject: phase.title });
-      await repos.projects.touch(projectId);
+      await repos.projects.touch(projectId, actor.id);
     });
   }
 
@@ -173,7 +173,7 @@ export class ChecklistService {
       const repos = repositories(tx);
       const ids = await repos.phases.idsForUuids(project.id, input.orderedPhaseUuids);
       await repos.phases.reorder(ids);
-      await repos.projects.touch(project.id);
+      await repos.projects.touch(project.id, actor.id);
       return (await repos.phases.listByProject(project.id)).map(toPhase);
     });
   }
@@ -182,7 +182,8 @@ export class ChecklistService {
 
   async listTasks(actor: Actor, projectUuid: string): Promise<Task[]> {
     const { project } = await this.projects.requireViewable(actor, projectUuid);
-    return (await repositories(this.db).tasks.listByProject(project.id)).map(toTask);
+    const repos = repositories(this.db);
+    return this.presentTasks(repos, project.id, await repos.tasks.listByProject(project.id));
   }
 
   async createTask(actor: Actor, projectUuid: string, input: CreateTaskInput): Promise<Task> {
@@ -221,11 +222,13 @@ export class ChecklistService {
         frontendAssigned: frontend.assigned,
         frontendAssigneeId: frontend.assigneeId,
         frontendStatus: frontend.status,
+        tags: parseTaskTags(input.tags ?? []),
+        updatedById: actor.id,
       });
-      await repos.activity.record({ projectId: project.id, actorId: actor.id, action: "task.created", subject: task.title });
+      await repos.activity.record({ projectId: project.id, actorId: actor.id, action: "task.created", subject: task.title, taskUuid: task.uuid });
       await this.refreshCompletion(repos, project.id, actor);
-      await repos.projects.touch(project.id);
-      return toTask(task);
+      await repos.projects.touch(project.id, actor.id);
+      return this.presentTask(repos, task);
     });
   }
 
@@ -235,12 +238,13 @@ export class ChecklistService {
       const { task, projectId } = await this.requireEditableTask(actor, taskUuid, tx);
       const patch: TaskPatch = {};
       const log = (action: Parameters<Repositories["activity"]["record"]>[0]["action"], meta?: Record<string, unknown>) =>
-        repos.activity.record({ projectId, actorId: actor.id, action, subject: input.title?.trim() || task.title, meta: meta ?? null });
+        repos.activity.record({ projectId, actorId: actor.id, action, subject: input.title?.trim() || task.title, meta: meta ?? null, taskUuid: task.uuid });
 
       if (input.title !== undefined) patch.title = input.title;
       if (input.description !== undefined) patch.description = input.description;
       if (input.dueDate !== undefined) patch.dueDate = input.dueDate;
       if (input.priority !== undefined) patch.priority = input.priority;
+      if (input.tags !== undefined) patch.tags = parseTaskTags(input.tags);
 
       if (input.assigneeUuid !== undefined) {
         patch.assigneeId = await this.resolveAssignee(repos, projectId, input.assigneeUuid);
@@ -283,17 +287,42 @@ export class ChecklistService {
         await log(input.developerChecked ? "task.checked" : "task.unchecked", { side: "developer" });
       }
       if (input.clientChecked !== undefined && input.clientChecked !== (state.client_checked_at !== null)) {
-        patch.clientCheck = input.clientChecked ? { userId: actor.id, guestName: null, at: nowSql() } : null;
+        if (input.clientChecked) {
+          const me = await repos.users.findById(actor.id);
+          if (!me) throw new NotFoundError("User");
+          const agency = me.agency?.trim() ?? "";
+          const office = me.office?.trim() ?? "";
+          const specialDesignation = me.special_designation?.trim() ?? "";
+          const fields: { field: string; message: string }[] = [];
+          if (agency.length < 2) fields.push({ field: "agency", message: "Set your agency on Profile before ticking Client." });
+          if (office.length < 2) fields.push({ field: "office", message: "Set your office on Profile before ticking Client." });
+          if (specialDesignation.length < 2) {
+            fields.push({ field: "specialDesignation", message: "Set your special designation on Profile before ticking Client." });
+          }
+          if (fields.length) throw new ValidationError(fields);
+          patch.clientCheck = {
+            userId: actor.id,
+            guestName: null,
+            agency,
+            office,
+            specialDesignation,
+            at: nowSql(),
+          };
+        } else {
+          patch.clientCheck = null;
+        }
         await log(input.clientChecked ? "task.checked" : "task.unchecked", { side: "client" });
       }
 
       const onlyFieldEdits = patch.status === undefined && patch.developerCheck === undefined && patch.clientCheck === undefined && patch.assigneeId === undefined;
       if (onlyFieldEdits && Object.keys(patch).length > 0) await log("task.updated");
 
-      const updated = await repos.tasks.update(task.id, patch);
+      const changed = Object.keys(patch).length > 0;
+      if (changed) patch.updatedById = actor.id;
+      const updated = changed ? await repos.tasks.update(task.id, patch) : task;
       if (patch.status !== undefined || patch.sectionId !== undefined) await this.refreshCompletion(repos, projectId, actor);
-      await repos.projects.touch(projectId);
-      return toTask(updated);
+      if (changed) await repos.projects.touch(projectId, actor.id);
+      return this.presentTask(repos, updated);
     });
   }
 
@@ -302,9 +331,9 @@ export class ChecklistService {
       const repos = repositories(tx);
       const { task, projectId } = await this.requireEditableTask(actor, taskUuid, tx);
       await repos.tasks.softDelete(task.id);
-      await repos.activity.record({ projectId, actorId: actor.id, action: "task.deleted", subject: task.title });
+      await repos.activity.record({ projectId, actorId: actor.id, action: "task.deleted", subject: task.title, taskUuid: task.uuid });
       await this.refreshCompletion(repos, projectId, actor);
-      await repos.projects.touch(projectId);
+      await repos.projects.touch(projectId, actor.id);
     });
   }
 
@@ -317,8 +346,8 @@ export class ChecklistService {
       const ids = await repos.tasks.idsForUuids(project.id, input.orderedTaskUuids);
       await repos.tasks.reorder(section.id, ids);
       await this.refreshCompletion(repos, project.id, actor);
-      await repos.projects.touch(project.id);
-      return (await repos.tasks.listBySection(section.id)).map(toTask);
+      await repos.projects.touch(project.id, actor.id);
+      return this.presentTasks(repos, project.id, await repos.tasks.listBySection(section.id));
     });
   }
 
@@ -342,24 +371,26 @@ export class ChecklistService {
       let changed = 0;
       for (const task of targets) {
         if (task.status === input.status) continue;
-        await repos.tasks.update(task.id, { status: input.status });
+        await repos.tasks.update(task.id, { status: input.status, updatedById: actor.id });
         await repos.activity.record({
           projectId: project.id,
           actorId: actor.id,
           action: "task.status_changed",
           subject: task.title,
           meta: { from: task.status, to: input.status },
+          taskUuid: task.uuid,
         });
         changed += 1;
       }
       if (changed > 0) {
         await this.refreshCompletion(repos, project.id, actor);
-        await repos.projects.touch(project.id);
+        await repos.projects.touch(project.id, actor.id);
       }
       const current = await repos.tasks.listBySection(section.id);
-      if (!input.taskUuids) return current.map(toTask);
+      const presented = await this.presentTasks(repos, project.id, current);
+      if (!input.taskUuids) return presented;
       const wanted = new Set(input.taskUuids);
-      return current.filter((task) => wanted.has(task.uuid)).map(toTask);
+      return presented.filter((task) => wanted.has(task.uuid));
     });
   }
 
@@ -387,7 +418,7 @@ export class ChecklistService {
         action: input.kind === "link" ? "section.link_added" : "section.note_added",
         subject: section.title,
       });
-      await repos.projects.touch(projectId);
+      await repos.projects.touch(projectId, actor.id);
       return toSectionReference(row);
     });
   }
@@ -406,7 +437,7 @@ export class ChecklistService {
         subject: section.title,
         meta: { kind: row.kind },
       });
-      await repos.projects.touch(projectId);
+      await repos.projects.touch(projectId, actor.id);
     });
   }
 
@@ -423,7 +454,7 @@ export class ChecklistService {
       // Viewers may comment; only content changes require edit rights.
       const { task, projectId } = await this.requireViewableTask(actor, taskUuid, tx);
       const comment = await repos.comments.create({ taskId: task.id, authorId: actor.id, body });
-      await repos.activity.record({ projectId, actorId: actor.id, action: "comment.added", subject: task.title });
+      await repos.activity.record({ projectId, actorId: actor.id, action: "comment.added", subject: task.title, taskUuid: task.uuid });
       return toComment(comment);
     });
   }
@@ -574,5 +605,22 @@ export class ChecklistService {
       if (side === "backend") patch.backendStatus = input.status;
       else patch.frontendStatus = input.status;
     }
+  }
+
+  private async presentTask(repos: Repositories, row: TaskRow): Promise<Task> {
+    const attachments = (await repos.attachments.listByTask(row.id)).map(toAttachment);
+    return toTask(row, attachments);
+  }
+
+  private async presentTasks(repos: Repositories, projectId: number, rows: TaskRow[]): Promise<Task[]> {
+    if (rows.length === 0) return [];
+    const attachments = await repos.attachments.listByProject(projectId);
+    const byTask = new Map<number, ReturnType<typeof toAttachment>[]>();
+    for (const row of attachments) {
+      const list = byTask.get(row.task_id) ?? [];
+      list.push(toAttachment(row));
+      byTask.set(row.task_id, list);
+    }
+    return rows.map((row) => toTask(row, byTask.get(row.id) ?? []));
   }
 }

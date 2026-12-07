@@ -5,10 +5,14 @@ import { cn } from "@/lib/cn";
 import { formatDueDate, isOverdue } from "@/lib/date";
 import { isResolved, statusLabel } from "@/lib/taskStatus";
 import { Checkbox, MemberAvatar } from "@/design-system";
+import { attachmentContentUrl } from "@/services/api";
+import { toggleDescriptionItem } from "@/lib/descriptionChecklist";
 import { CheckPair } from "./CheckPair";
+import { TaskDescriptionChecklist } from "./TaskDescriptionField";
 import { TaskStatusBadge } from "./TaskStatusBadge";
 import { TrackStatusBadge } from "./TrackStatusBadge";
 import { useTaskRemarks } from "./useTaskRemarks";
+import { useAppStore } from "@/store/useAppStore";
 
 export interface TaskRowProps {
   task: Task;
@@ -36,6 +40,7 @@ export interface TaskRowProps {
  */
 export const TaskRow = memo(function TaskRow({ task, onToggleCheck, onOpen, onDragHandlePointerDown, selected, picked, onTogglePicked, context, readOnly, allowClientCheck, className }: TaskRowProps) {
   const { remarks } = useTaskRemarks();
+  const updateTask = useAppStore((s) => s.updateTask);
   const resolved = isResolved(task);
   const overdue = !resolved && isOverdue(task.dueDate);
   const showTrack =
@@ -90,8 +95,36 @@ export const TaskRow = memo(function TaskRow({ task, onToggleCheck, onOpen, onDr
           <p className={cn("min-w-0 flex-1 text-sm leading-5 text-ink transition-colors", resolved && "text-ink-muted")}>{task.title}</p>
           <TaskStatusBadge status={task.status} remarks={remarks} className="hidden sm:inline-flex" />
         </div>
-        {task.description && (
-          <p className="mt-1 text-xs leading-relaxed whitespace-pre-wrap text-ink-muted">{task.description}</p>
+        {task.description ? (
+          <TaskDescriptionChecklist
+            description={task.description}
+            readOnly={readOnly}
+            onToggle={
+              readOnly
+                ? undefined
+                : (itemIndex) => {
+                    const next = toggleDescriptionItem(task.description, itemIndex);
+                    void updateTask(task.uuid, { description: next || null });
+                  }
+            }
+          />
+        ) : null}
+        {task.attachments?.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {task.attachments.map((attachment) =>
+              attachment.kind === "image" ? (
+                <img
+                  key={attachment.uuid}
+                  src={attachmentContentUrl(attachment.url)}
+                  alt={attachment.fileName}
+                  className="h-16 w-16 rounded-md border border-line object-cover"
+                  loading="lazy"
+                />
+              ) : (
+                <video key={attachment.uuid} src={attachmentContentUrl(attachment.url)} className="h-16 w-24 rounded-md border border-line object-cover" muted preload="metadata" />
+              ),
+            )}
+          </div>
         )}
         {/* Below `sm` the status chip moves down here, so this line always exists on phones. */}
         <div className={cn("mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted", !hasMeta && "sm:hidden")}>

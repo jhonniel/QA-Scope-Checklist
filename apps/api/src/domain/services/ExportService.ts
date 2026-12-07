@@ -55,7 +55,7 @@ export class ExportService {
       this.projects.hydrate([row]).then((list) => list[0]),
       repos.sections.listByProject(row.id),
       repos.phases.listByProject(row.id).then((rows) => rows.map(toPhase)),
-      repos.tasks.listByProject(row.id).then((rows) => rows.map(toTask)),
+      repos.tasks.listByProject(row.id).then((rows) => rows.map((task) => toTask(task))),
     ]);
     const refs = await repos.references.listBySectionIds(sectionRows.map((s) => s.id));
     const refsBySection = new Map<string, ReturnType<typeof toSectionReference>[]>();

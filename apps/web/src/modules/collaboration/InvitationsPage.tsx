@@ -11,7 +11,7 @@ import { ApiError } from "@/services/api";
 import { Badge, Button, Card, EmptyState, MemberAvatar, Skeleton } from "@/design-system";
 import { useAppStore } from "@/store/useAppStore";
 
-const roleLabel: Record<ProjectMemberRole, string> = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
+const roleLabel: Record<ProjectMemberRole, string> = { owner: "Owner", editor: "Editor", client: "Client", viewer: "Viewer" };
 
 /**
  * Pending invitations addressed to the signed-in user. When opened through

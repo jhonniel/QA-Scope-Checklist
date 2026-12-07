@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   ACTIVITY_TYPES,
+  MULTIAVATAR_SEED_MAX_LENGTH,
+  MULTIAVATAR_URL_PREFIX,
   normalizeHttpUrl,
   normalizePhaseColor,
   SECTION_KINDS,
@@ -10,6 +12,9 @@ import {
   CUSTOM_TASK_REMARK_LABEL_MAX_LENGTH,
   PROJECT_NAME_MAX_LENGTH,
   SECTION_TITLE_MAX_LENGTH,
+  TASK_TAG_DEFAULT_COLOR,
+  TASK_TAG_MAX_LENGTH,
+  TASK_TAGS_MAX_COUNT,
   TRACK_ASSIGNED_MAX_LENGTH,
   TRACK_SIDE_STATUSES,
   type ActivityType,
@@ -68,12 +73,41 @@ export const resetPasswordSchema = z.object({
   password,
 });
 
+const multiavatarAvatarUrl = z
+  .string()
+  .trim()
+  .refine((v) => v.startsWith(MULTIAVATAR_URL_PREFIX), { error: "Choose a valid avatar." })
+  .refine((v) => {
+    const seed = v.slice(MULTIAVATAR_URL_PREFIX.length).trim();
+    return seed.length >= 1 && seed.length <= MULTIAVATAR_SEED_MAX_LENGTH;
+  }, { error: "Choose a valid avatar." })
+  .transform((v) => `${MULTIAVATAR_URL_PREFIX}${v.slice(MULTIAVATAR_URL_PREFIX.length).trim()}`);
+
+const optionalOrgField = z
+  .union([z.null(), z.string().trim().max(160, { error: "Use at most 160 characters." })])
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null));
+
 export const updateProfileSchema = z
   .object({
     name: z.string().trim().min(2, { error: "Enter your name." }).max(120).optional(),
     email: email.optional(),
+    /** `null` clears a custom Multiavatar; otherwise `multiavatar:<seed>`. */
+    avatarUrl: z.union([z.null(), multiavatarAvatarUrl]).optional(),
+    agency: optionalOrgField,
+    office: optionalOrgField,
+    specialDesignation: optionalOrgField,
   })
-  .refine((v) => v.name !== undefined || v.email !== undefined, { error: "Nothing to update.", path: ["_"] });
+  .refine(
+    (v) =>
+      v.name !== undefined ||
+      v.email !== undefined ||
+      v.avatarUrl !== undefined ||
+      v.agency !== undefined ||
+      v.office !== undefined ||
+      v.specialDesignation !== undefined,
+    { error: "Nothing to update.", path: ["_"] },
+  );
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, { error: "Enter your current password." }).max(200),
@@ -137,6 +171,9 @@ export const updateProjectShareSchema = z
 export const publicClientCheckSchema = z.object({
   clientChecked: z.boolean(),
   guestName: z.string().trim().max(80).optional(),
+  agency: z.string().trim().max(160).optional(),
+  office: z.string().trim().max(160).optional(),
+  specialDesignation: z.string().trim().max(160).optional(),
 });
 
 const sectionKind = z.enum(literals<SectionKind>(SECTION_KINDS));
@@ -232,6 +269,43 @@ const trackFields = {
   frontendStatus: trackSideStatus.nullable().optional(),
 };
 
+const taskTagColor = z
+  .string()
+  .trim()
+  .transform((value, ctx) => {
+    const normalized = normalizePhaseColor(value);
+    if (!normalized) {
+      ctx.addIssue({ code: "custom", message: "Pick a valid colour." });
+      return z.NEVER;
+    }
+    return normalized;
+  });
+const taskTag = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1, { error: "Enter a module page." })
+      .max(TASK_TAG_MAX_LENGTH, { error: `Use at most ${TASK_TAG_MAX_LENGTH} characters.` })
+      .transform((value) => value.replace(/\s+/g, " ")),
+    color: taskTagColor.optional().default(TASK_TAG_DEFAULT_COLOR),
+  })
+  .strict();
+const taskTags = z
+  .array(taskTag)
+  .max(TASK_TAGS_MAX_COUNT, { error: `Use at most ${TASK_TAGS_MAX_COUNT} module pages.` })
+  .transform((values) => {
+    const seen = new Set<string>();
+    const out: { label: string; color: string }[] = [];
+    for (const value of values) {
+      const key = value.label.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(value);
+    }
+    return out;
+  });
+
 export const createTaskSchema = z.object({
   sectionUuid: uuid,
   title: z.string().trim().min(1, { error: "Enter a task title." }).max(255),
@@ -239,6 +313,7 @@ export const createTaskSchema = z.object({
   dueDate: nullableDate.optional(),
   priority: priority.optional(),
   assigneeUuid: uuid.nullable().optional(),
+  tags: taskTags.optional(),
   ...trackFields,
 });
 
@@ -253,6 +328,7 @@ export const updateTaskSchema = z
     status: remarkStatus.optional(),
     developerChecked: z.boolean().optional(),
     clientChecked: z.boolean().optional(),
+    tags: taskTags.optional(),
     ...trackFields,
   })
   .strict();
@@ -299,6 +375,15 @@ export const updateCustomTaskRemarkSchema = z
   })
   .strict();
 
+export const initiateTaskUploadSchema = z
+  .object({
+    fileName: z.string().trim().min(1, "Give the file a name.").max(255),
+    contentType: z.string().trim().min(3, "Content type is required.").max(120),
+    sizeBytes: z.number().int().positive("The file size is required."),
+    chunkSize: z.number().int().positive().optional(),
+  })
+  .strict();
+
 export const addCommentSchema = z.object({
   body: z.string().trim().min(1, { error: "Write a comment." }).max(5000),
 });
@@ -314,7 +399,7 @@ export const activityQuerySchema = z.object({
 
 // ---- membership & invitations ---------------------------------------------
 
-const memberRole = z.enum(["editor", "viewer"]);
+const memberRole = z.enum(["editor", "client", "viewer"]);
 
 export const inviteMemberSchema = z.object({
   email,
@@ -347,10 +432,22 @@ export const adminUpdateUserSchema = z
   .object({
     name: z.string().trim().min(2, { error: "Enter a name." }).max(120).optional(),
     email: email.optional(),
+    agency: optionalOrgField,
+    office: optionalOrgField,
+    specialDesignation: optionalOrgField,
     role: z.enum(["admin", "user"]).optional(),
   })
   .strict()
-  .refine((v) => Object.keys(v).length > 0, { error: "Nothing to update.", path: ["_"] });
+  .refine(
+    (v) =>
+      v.name !== undefined ||
+      v.email !== undefined ||
+      v.agency !== undefined ||
+      v.office !== undefined ||
+      v.specialDesignation !== undefined ||
+      v.role !== undefined,
+    { error: "Nothing to update.", path: ["_"] },
+  );
 
 export const adminProductivityQuerySchema = z.object({
   period: z.enum(["7d", "30d", "90d", "all"]).optional(),

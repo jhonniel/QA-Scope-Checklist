@@ -46,6 +46,7 @@ import type {
   ReorderTasksInput,
   ResetPasswordInput,
   Task,
+  TaskAttachment,
   TaskComment,
   TaskRemarkOption,
   UpdateCustomTaskRemarkInput,
@@ -102,6 +103,8 @@ export interface ScopeApi {
   listActivity(projectUuid?: Uuid): Promise<ActivityLog[]>;
   /** Server-side paged history with coarse type filter (Phase 4). */
   listActivityPage(query: ActivityQuery): Promise<Paginated<ActivityLog>>;
+  /** Per-task history for any project member who can view the task. */
+  listTaskActivity(taskUuid: Uuid): Promise<ActivityLog[]>;
 
   // ---- membership & invitations (Phase 4) --------------------------------
   /** Pending + answered invitations of a project; owner/admin only. */
@@ -176,6 +179,9 @@ export interface ScopeApi {
   reorderTasks(projectUuid: Uuid, input: ReorderTasksInput): Promise<Task[]>;
   bulkUpdateTaskStatus(projectUuid: Uuid, input: BulkUpdateTaskStatusInput): Promise<Task[]>;
   addComment(taskUuid: Uuid, body: string): Promise<TaskComment>;
+  /** Chunked upload of an image or video attached under the task description. */
+  uploadTaskAttachment(taskUuid: Uuid, file: File, onProgress?: (ratio: number) => void): Promise<TaskAttachment>;
+  deleteTaskAttachment(taskUuid: Uuid, attachmentUuid: Uuid): Promise<void>;
   addSectionReference(sectionUuid: Uuid, input: CreateSectionReferenceInput): Promise<SectionReference>;
   deleteSectionReference(sectionUuid: Uuid, referenceUuid: Uuid): Promise<void>;
 }

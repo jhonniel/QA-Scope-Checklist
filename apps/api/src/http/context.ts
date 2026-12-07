@@ -12,6 +12,7 @@ import type { AdminService } from "../domain/services/AdminService.ts";
 import type { ErrorLogService } from "../domain/services/ErrorLogService.ts";
 import type { ClerkAuthService } from "../domain/services/ClerkAuthService.ts";
 import type { ShareService } from "../domain/services/ShareService.ts";
+import type { TaskMediaService } from "../domain/services/TaskMediaService.ts";
 import type { TaskRemarkService } from "../domain/services/TaskRemarkService.ts";
 
 /** Services wired once at startup and handed to the controllers. */
@@ -28,6 +29,7 @@ export interface Services {
   errors: ErrorLogService;
   share: ShareService;
   remarks: TaskRemarkService;
+  media: TaskMediaService;
 }
 
 export interface AuthContext {

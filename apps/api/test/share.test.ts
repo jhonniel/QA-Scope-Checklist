@@ -72,19 +72,41 @@ describe("public project share", () => {
       "Backend / Frontend track is members-only",
     );
 
-    const checked = data(await guest.patch(`/share/${token}/tasks/${openTaskUuid}`, { clientChecked: true, guestName: "  Ana Cruz  " }));
+    const checked = data(
+      await guest.patch(`/share/${token}/tasks/${openTaskUuid}`, {
+        clientChecked: true,
+        guestName: "  Ana Cruz  ",
+        agency: "City Hall",
+        office: "Records",
+        specialDesignation: "Barangay Secretary",
+      }),
+    );
     assert.equal(checked.clientCheck.checkedBy.name, "Ana Cruz");
     assert.equal(checked.clientCheck.checkedBy.uuid, PUBLIC_GUEST_USER_UUID);
     assert.equal(checked.clientCheck.checkedBy.email, "");
     assert.equal(isGuestUser(checked.clientCheck.checkedBy), true);
+    assert.equal(checked.clientCheck.guest.agency, "City Hall");
+    assert.equal(checked.clientCheck.guest.office, "Records");
+    assert.equal(checked.clientCheck.guest.specialDesignation, "Barangay Secretary");
 
     const comments = data(await guest.get(`/share/${token}/tasks/${openTaskUuid}/comments`));
     assert.ok(Array.isArray(comments));
   });
 
-  it("rejects developer ticks, nameless ticks, and clearing a member Client check", async () => {
+  it("rejects developer ticks, incomplete guest info, and clearing a member Client check", async () => {
     assert.equal((await guest.patch(`/share/${token}/tasks/${openTaskUuid}`, { developerChecked: true })).status, 422);
     data(await guest.patch(`/share/${token}/tasks/${openTaskUuid}`, { clientChecked: false, guestName: "Ana Cruz" }));
+    assert.equal(
+      errorCode(
+        await guest.patch(`/share/${token}/tasks/${openTaskUuid}`, {
+          clientChecked: true,
+          guestName: "Ana Cruz",
+          agency: "City Hall",
+          office: "Records",
+        }),
+      ),
+      "validation_failed",
+    );
     assert.equal(errorCode(await guest.patch(`/share/${token}/tasks/${openTaskUuid}`, { clientChecked: true, guestName: "A" })), "validation_failed");
     const forbidden = await guest.patch(`/share/${token}/tasks/${clientCheckedTaskUuid}`, { clientChecked: false, guestName: "Ana Cruz" });
     assert.equal(forbidden.status, 403);

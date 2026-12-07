@@ -97,6 +97,12 @@ function redactTask(task: Task): Task {
     developerCheck: task.developerCheck ? { ...task.developerCheck, checkedBy: redactUser(task.developerCheck.checkedBy) } : null,
     clientCheck: task.clientCheck ? { ...task.clientCheck, checkedBy: redactUser(task.clientCheck.checkedBy) } : null,
     assignee: task.assignee ? redactUser(task.assignee) : null,
+    updatedBy: task.updatedBy ? redactUser(task.updatedBy) : null,
+    attachments: task.attachments.map((attachment) => ({
+      ...attachment,
+      uploadedBy: redactUser(attachment.uploadedBy),
+      url: attachment.url.startsWith("blob:") ? attachment.url : attachment.url,
+    })),
     backend: { ...emptyTrack },
     frontend: { ...emptyTrack },
   };
@@ -134,7 +140,7 @@ function publicShareFor(project: Project): { enabled: boolean; token: string | n
 
 /** Mirrors `ACTIVITY_TYPE_ACTIONS` on the server. */
 const ACTIVITY_TYPE_ACTIONS: Record<Exclude<ActivityType, "all">, readonly ActivityAction[]> = {
-  tasks: ["task.created", "task.updated", "task.status_changed", "task.deleted", "task.assigned"],
+  tasks: ["task.created", "task.updated", "task.status_changed", "task.deleted", "task.assigned", "task.attachment_added", "task.attachment_deleted"],
   checks: ["task.checked", "task.unchecked"],
   comments: ["comment.added", "section.note_added", "section.link_added", "section.reference_deleted"],
   members: ["member.invited", "member.joined", "member.removed", "member.left", "member.role_changed", "member.invitation_declined", "member.invitation_revoked", "project.ownership_transferred"],
@@ -224,6 +230,25 @@ function requireEditableProject(project: Project): void {
   if (role === "viewer") throw new ApiError(403, "forbidden", "Viewers cannot change this project.");
 }
 
+function requireShareProject(project: Project): void {
+  const me = requireProjectMember(project);
+  if (me.role === "admin") return;
+  const role = project.members.find((m) => m.user.uuid === me.uuid)?.role;
+  if (role !== "owner" && role !== "editor") throw new ApiError(403, "forbidden", "Clients cannot change sharing settings.");
+}
+
+function stampProjectEditor(project: Project): void {
+  const me = requireUser();
+  project.updatedAt = nowIso();
+  project.updatedBy = { uuid: me.uuid, name: me.name, email: me.email, avatarUrl: me.avatarUrl };
+}
+
+function stampTaskEditor(task: Task): void {
+  const me = requireUser();
+  task.updatedAt = nowIso();
+  task.updatedBy = { uuid: me.uuid, name: me.name, email: me.email, avatarUrl: me.avatarUrl };
+}
+
 function requireUser(): User {
   if (!db.currentUser) throw new ApiError(401, "unauthenticated", "Please sign in to continue.");
   return db.currentUser;
@@ -259,8 +284,24 @@ function actor(): UserSummary {
 }
 
 /** Append-only activity log, exactly as the backend will write it. */
-function log(projectUuid: Uuid, action: ActivityLog["action"], subject: string, meta: ActivityLog["meta"] = null) {
-  db.activities.unshift({ uuid: newUuid(), projectUuid, actor: actor(), action, subject, meta, createdAt: nowIso() });
+function log(projectUuid: Uuid, action: ActivityLog["action"], subject: string, meta: ActivityLog["meta"] = null, taskUuid?: Uuid) {
+  const payload = meta || taskUuid ? { ...(meta ?? {}), ...(taskUuid ? { taskUuid } : {}) } : null;
+  db.activities.unshift({ uuid: newUuid(), projectUuid, actor: actor(), action, subject, meta: payload, createdAt: nowIso() });
+}
+
+function normalizeTags(tags: { label: string; color?: string }[] | undefined): { label: string; color: string }[] {
+  if (!tags?.length) return [];
+  const seen = new Set<string>();
+  const out: { label: string; color: string }[] = [];
+  for (const raw of tags) {
+    const label = raw.label.trim().replace(/\s+/g, " ");
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, color: raw.color?.trim() || "indigo" });
+  }
+  return out;
 }
 
 /**
@@ -333,7 +374,18 @@ export const mockApi: ScopeApi = {
     }
     if (password.length < 8) throw new ApiError(422, "validation_failed", "Please fix the highlighted fields.", [{ field: "password", message: "Use at least 8 characters." }]);
     const bootstrap = activeAdmins() === 0;
-    const user: User = { uuid: newUuid(), name: name.trim(), email: normalized, role: bootstrap ? "admin" : "user", avatarUrl: null, createdAt: nowIso(), updatedAt: nowIso() };
+    const user: User = {
+      uuid: newUuid(),
+      name: name.trim(),
+      email: normalized,
+      role: bootstrap ? "admin" : "user",
+      avatarUrl: null,
+      agency: null,
+      office: null,
+      specialDesignation: null,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
     db.users.push(user);
     db.passwords.set(user.uuid, password);
     if (bootstrap) {
@@ -354,6 +406,10 @@ export const mockApi: ScopeApi = {
     const user = requireUser();
     if (input.name !== undefined) user.name = input.name.trim();
     if (input.email !== undefined) user.email = input.email.trim().toLowerCase();
+    if (input.avatarUrl !== undefined) user.avatarUrl = input.avatarUrl;
+    if (input.agency !== undefined) user.agency = input.agency?.trim() || null;
+    if (input.office !== undefined) user.office = input.office?.trim() || null;
+    if (input.specialDesignation !== undefined) user.specialDesignation = input.specialDesignation?.trim() || null;
     user.updatedAt = nowIso();
     const stored = db.users.find((u) => u.uuid === user.uuid);
     if (stored) Object.assign(stored, user);
@@ -395,7 +451,7 @@ export const mockApi: ScopeApi = {
   async getProjectShare(projectUuid) {
     await wait(80);
     const project = requireProject(projectUuid);
-    requireEditableProject(project);
+    requireShareProject(project);
     const share = publicShareFor(project);
     const settings: ProjectShareSettings = {
       enabled: share.enabled,
@@ -408,7 +464,7 @@ export const mockApi: ScopeApi = {
   async updateProjectShare(projectUuid, input) {
     await wait(100);
     const project = requireProject(projectUuid);
-    requireEditableProject(project);
+    requireShareProject(project);
     const current = publicShareFor(project);
     let enabled = input.enabled ?? current.enabled;
     let token = current.token;
@@ -466,10 +522,20 @@ export const mockApi: ScopeApi = {
       throw new ApiError(403, "forbidden", "Only the project team can clear a Client check made by a member.");
     }
     const guestName = (input.guestName ?? "").trim();
+    const agency = (input.agency ?? "").trim();
+    const office = (input.office ?? "").trim();
+    const specialDesignation = (input.specialDesignation ?? "").trim();
     if (input.clientChecked) {
       if (guestName.length < 2) throw validationError("guestName", "Enter your name.");
       if (guestName.length > 80) throw validationError("guestName", "Use at most 80 characters.");
-      task.clientCheck = { checkedBy: guestUserSummary(guestName), checkedAt: nowIso() };
+      if (agency.length < 2) throw validationError("agency", "Enter your agency.");
+      if (office.length < 2) throw validationError("office", "Enter your office.");
+      if (specialDesignation.length < 2) throw validationError("specialDesignation", "Enter your special designation.");
+      task.clientCheck = {
+        checkedBy: guestUserSummary(guestName),
+        checkedAt: nowIso(),
+        guest: { agency, office, specialDesignation },
+      };
     } else {
       task.clientCheck = null;
     }
@@ -504,6 +570,30 @@ export const mockApi: ScopeApi = {
     const owned = new Set(db.projects.filter((p) => p.owner.uuid === me.uuid).map((p) => p.uuid));
     const items = db.activities.filter((a) => (projectUuid ? a.projectUuid === projectUuid : owned.has(a.projectUuid)));
     return clone([...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+  },
+
+  async listTaskActivity(taskUuid) {
+    await wait(80);
+    const task = requireTask(taskUuid);
+    requireProjectMember(requireProject(task.projectUuid));
+    const titleActions = new Set<ActivityAction>([
+      "task.created",
+      "task.updated",
+      "task.checked",
+      "task.unchecked",
+      "task.status_changed",
+      "task.deleted",
+      "task.assigned",
+      "comment.added",
+    ]);
+    const items = db.activities
+      .filter((a) => {
+        if (a.projectUuid !== task.projectUuid) return false;
+        if (a.meta?.taskUuid === task.uuid) return true;
+        return titleActions.has(a.action) && a.subject === task.title;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return clone(items.slice(0, 200));
   },
 
   async listActivityPage(query) {
@@ -743,6 +833,7 @@ export const mockApi: ScopeApi = {
       deadline: input.deadline ?? null,
       stats: { totalTasks: 0, completedTasks: 0, completionPercent: 0, sectionCount: 1, overdueTasks: 0 },
       members: [{ uuid: newUuid(), user: owner, role: "owner", joinedAt: nowIso() }],
+      updatedBy: owner,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -767,6 +858,7 @@ export const mockApi: ScopeApi = {
       deadline: input.deadline ?? null,
       stats: { totalTasks: 0, completedTasks: 0, completionPercent: 0, sectionCount: 0, overdueTasks: 0 },
       members: [{ uuid: newUuid(), user: owner, role: "owner", joinedAt: nowIso() }],
+      updatedBy: owner,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -812,6 +904,9 @@ export const mockApi: ScopeApi = {
             assignee: null,
             status: taskInput.frontendStatus,
           },
+          updatedBy: owner,
+          attachments: [],
+          tags: [],
           position: t,
           commentCount: 0,
           createdAt: nowIso(),
@@ -840,7 +935,7 @@ export const mockApi: ScopeApi = {
     if (input.startDate !== undefined) project.startDate = input.startDate;
     if (input.deadline !== undefined) project.deadline = input.deadline;
     if (input.status !== undefined) project.status = input.status;
-    project.updatedAt = nowIso();
+    stampProjectEditor(project);
     if (input.name !== undefined || input.description !== undefined || input.startDate !== undefined || input.deadline !== undefined) log(projectUuid, "project.updated", project.name);
     if (input.status !== undefined && input.status !== previousStatus) log(projectUuid, "project.status_changed", project.name, { from: previousStatus, to: input.status });
     return clone(withStats(project));
@@ -936,9 +1031,18 @@ export const mockApi: ScopeApi = {
       if (user.uuid === me.uuid) throw new ApiError(409, "conflict", "You cannot change your own role.");
       if (user.role === "admin" && !db.disabledUsers.has(user.uuid) && activeAdmins() <= 1) throw new ApiError(409, "conflict", "At least one enabled administrator is required.");
     }
-    const detailsChanged = (input.name !== undefined && input.name.trim() !== user.name) || (input.email !== undefined && input.email.trim().toLowerCase() !== user.email);
+    const norm = (value: string | null | undefined) => value?.trim() || null;
+    const detailsChanged =
+      (input.name !== undefined && input.name.trim() !== user.name) ||
+      (input.email !== undefined && input.email.trim().toLowerCase() !== user.email) ||
+      (input.agency !== undefined && norm(input.agency) !== norm(user.agency)) ||
+      (input.office !== undefined && norm(input.office) !== norm(user.office)) ||
+      (input.specialDesignation !== undefined && norm(input.specialDesignation) !== norm(user.specialDesignation));
     if (input.name !== undefined) user.name = input.name.trim();
     if (input.email !== undefined) user.email = input.email.trim().toLowerCase();
+    if (input.agency !== undefined) user.agency = norm(input.agency);
+    if (input.office !== undefined) user.office = norm(input.office);
+    if (input.specialDesignation !== undefined) user.specialDesignation = norm(input.specialDesignation);
     if (detailsChanged) audit("user.updated", "user", user.uuid, user.name, { fields: Object.keys(input).filter((k) => k !== "role") });
     if (roleChanged) {
       audit("user.role_changed", "user", user.uuid, user.name, { from: user.role, to: input.role });
@@ -1263,6 +1367,9 @@ export const mockApi: ScopeApi = {
       assignee: assignee ? { uuid: assignee.uuid, name: assignee.name, email: assignee.email, avatarUrl: assignee.avatarUrl } : null,
       backend: { ...emptyTrack },
       frontend: { ...emptyTrack },
+      updatedBy: null,
+      attachments: [],
+      tags: normalizeTags(input.tags),
       position: siblings.length,
       commentCount: 0,
       createdAt: nowIso(),
@@ -1278,8 +1385,11 @@ export const mockApi: ScopeApi = {
       assigneeUuid: input.frontendAssigneeUuid,
       status: input.frontendStatus,
     });
+    stampTaskEditor(task);
+    stampProjectEditor(requireProject(projectUuid));
     db.tasks.push(task);
     refreshCompletion(projectUuid);
+    log(projectUuid, "task.created", task.title, null, task.uuid);
     return clone(task);
   },
 
@@ -1290,9 +1400,14 @@ export const mockApi: ScopeApi = {
     if (input.description !== undefined) task.description = input.description?.trim() || null;
     if (input.dueDate !== undefined) task.dueDate = input.dueDate;
     if (input.priority !== undefined) task.priority = input.priority;
+    if (input.tags !== undefined) {
+      task.tags = normalizeTags(input.tags);
+      log(task.projectUuid, "task.updated", task.title, null, task.uuid);
+    }
     if (input.assigneeUuid !== undefined) {
       const user = input.assigneeUuid ? db.users.find((u) => u.uuid === input.assigneeUuid) : null;
       task.assignee = user ? { uuid: user.uuid, name: user.name, email: user.email, avatarUrl: user.avatarUrl } : null;
+      if (input.assigneeUuid) log(task.projectUuid, "task.assigned", task.title, { assignee: user?.name ?? null }, task.uuid);
     }
     applyTrack(task, "backend", {
       assigned: input.backendAssigned,
@@ -1309,19 +1424,39 @@ export const mockApi: ScopeApi = {
       task.position = db.tasks.filter((t) => t.sectionUuid === input.sectionUuid).length;
     }
     if (input.status !== undefined && input.status !== task.status) {
-      log(task.projectUuid, "task.status_changed", task.title, { from: task.status, to: input.status });
+      log(task.projectUuid, "task.status_changed", task.title, { from: task.status, to: input.status }, task.uuid);
       task.status = input.status;
     }
     // "Checked by" boxes: the server stamps the acting user and time.
     if (input.developerChecked !== undefined && input.developerChecked !== (task.developerCheck !== null)) {
       task.developerCheck = input.developerChecked ? { checkedBy: actor(), checkedAt: nowIso() } : null;
-      log(task.projectUuid, input.developerChecked ? "task.checked" : "task.unchecked", task.title, { side: "developer" });
+      log(task.projectUuid, input.developerChecked ? "task.checked" : "task.unchecked", task.title, { side: "developer" }, task.uuid);
     }
     if (input.clientChecked !== undefined && input.clientChecked !== (task.clientCheck !== null)) {
-      task.clientCheck = input.clientChecked ? { checkedBy: actor(), checkedAt: nowIso() } : null;
-      log(task.projectUuid, input.clientChecked ? "task.checked" : "task.unchecked", task.title, { side: "client" });
+      if (input.clientChecked) {
+        const me = requireUser();
+        const agency = me.agency?.trim() ?? "";
+        const office = me.office?.trim() ?? "";
+        const specialDesignation = me.specialDesignation?.trim() ?? "";
+        const fields: { field: string; message: string }[] = [];
+        if (agency.length < 2) fields.push({ field: "agency", message: "Set your agency on Profile before ticking Client." });
+        if (office.length < 2) fields.push({ field: "office", message: "Set your office on Profile before ticking Client." });
+        if (specialDesignation.length < 2) {
+          fields.push({ field: "specialDesignation", message: "Set your special designation on Profile before ticking Client." });
+        }
+        if (fields.length) throw new ApiError(422, "validation_failed", "Please fix the highlighted fields.", fields);
+        task.clientCheck = {
+          checkedBy: actor(),
+          checkedAt: nowIso(),
+          guest: { agency, office, specialDesignation },
+        };
+      } else {
+        task.clientCheck = null;
+      }
+      log(task.projectUuid, input.clientChecked ? "task.checked" : "task.unchecked", task.title, { side: "client" }, task.uuid);
     }
-    task.updatedAt = nowIso();
+    stampTaskEditor(task);
+    stampProjectEditor(requireProject(task.projectUuid));
     refreshCompletion(task.projectUuid);
     return clone(task);
   },
@@ -1331,7 +1466,11 @@ export const mockApi: ScopeApi = {
     const task = db.tasks.find((t) => t.uuid === taskUuid);
     db.tasks = db.tasks.filter((t) => t.uuid !== taskUuid);
     db.comments = db.comments.filter((c) => c.taskUuid !== taskUuid);
-    if (task) refreshCompletion(task.projectUuid);
+    if (task) {
+      log(task.projectUuid, "task.deleted", task.title, null, task.uuid);
+      stampProjectEditor(requireProject(task.projectUuid));
+      refreshCompletion(task.projectUuid);
+    }
   },
 
   async reorderTasks(projectUuid, input) {
@@ -1361,12 +1500,15 @@ export const mockApi: ScopeApi = {
       if (found.length !== wanted.size) throw validationError("taskUuids", "Every task must belong to this scope.");
       targets = found;
     }
+    let changed = false;
     for (const task of targets) {
       if (task.status === input.status) continue;
-      log(projectUuid, "task.status_changed", task.title, { from: task.status, to: input.status });
+      log(projectUuid, "task.status_changed", task.title, { from: task.status, to: input.status }, task.uuid);
       task.status = input.status;
-      task.updatedAt = nowIso();
+      stampTaskEditor(task);
+      changed = true;
     }
+    if (changed) stampProjectEditor(project);
     refreshCompletion(projectUuid);
     return clone(targets);
   },
@@ -1384,8 +1526,48 @@ export const mockApi: ScopeApi = {
     };
     db.comments.push(comment);
     task.commentCount += 1;
-    log(task.projectUuid, "comment.added", task.title);
+    log(task.projectUuid, "comment.added", task.title, null, task.uuid);
     return clone(comment);
+  },
+
+  async uploadTaskAttachment(taskUuid, file, onProgress) {
+    await wait(80);
+    const task = requireTask(taskUuid);
+    requireEditableProject(requireProject(task.projectUuid));
+    const type = (file.type || "").toLowerCase();
+    const kind = type.startsWith("video/") ? "video" : "image";
+    onProgress?.(0.4);
+    const url = URL.createObjectURL(file);
+    onProgress?.(0.8);
+    const attachment = {
+      uuid: newUuid(),
+      taskUuid,
+      kind: kind as "image" | "video",
+      fileName: file.name,
+      contentType: type || "application/octet-stream",
+      sizeBytes: file.size,
+      url,
+      uploadedBy: actor(),
+      createdAt: nowIso(),
+    };
+    task.attachments = [...(task.attachments ?? []), attachment];
+    stampTaskEditor(task);
+    stampProjectEditor(requireProject(task.projectUuid));
+    log(task.projectUuid, "task.attachment_added", file.name, { kind }, task.uuid);
+    onProgress?.(1);
+    return clone(attachment);
+  },
+
+  async deleteTaskAttachment(taskUuid, attachmentUuid) {
+    await wait(60);
+    const task = requireTask(taskUuid);
+    requireEditableProject(requireProject(task.projectUuid));
+    const existing = task.attachments.find((a) => a.uuid === attachmentUuid);
+    if (!existing) throw new ApiError(404, "not_found", "Attachment was not found.");
+    task.attachments = task.attachments.filter((a) => a.uuid !== attachmentUuid);
+    stampTaskEditor(task);
+    stampProjectEditor(requireProject(task.projectUuid));
+    log(task.projectUuid, "task.attachment_deleted", existing.fileName, { kind: existing.kind }, task.uuid);
   },
 
   async listSectionReferences(sectionUuid) {

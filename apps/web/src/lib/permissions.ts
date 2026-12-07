@@ -12,8 +12,16 @@ export function memberRole(project: Project | null | undefined, user: User | nul
   return project.members.find((m) => m.user.uuid === user.uuid)?.role ?? null;
 }
 
-/** Owners, editors and admins may change tasks and sections; viewers may only read and comment. */
+/** Owners, editors, clients and admins may change tasks and sections; viewers may only read and comment. */
 export function canEditProject(project: Project | null | undefined, user: User | null | undefined): boolean {
+  if (!project || !user) return false;
+  if (user.role === "admin") return true;
+  const role = memberRole(project, user);
+  return role === "owner" || role === "editor" || role === "client";
+}
+
+/** Public share link settings — owners, editors and admins (not clients). */
+export function canShareProject(project: Project | null | undefined, user: User | null | undefined): boolean {
   if (!project || !user) return false;
   if (user.role === "admin") return true;
   const role = memberRole(project, user);
@@ -26,7 +34,7 @@ export function canManageMembers(project: Project | null | undefined, user: User
   return user.role === "admin" || memberRole(project, user) === "owner";
 }
 
-/** The activity log is owner-only — editors and viewers cannot read it. */
+/** The activity log is owner-only — editors, clients and viewers cannot read it. */
 export function canViewProjectActivity(project: Project | null | undefined, user: User | null | undefined): boolean {
   return memberRole(project, user) === "owner";
 }
@@ -34,5 +42,5 @@ export function canViewProjectActivity(project: Project | null | undefined, user
 /** Any member except the owner may leave (owners transfer ownership first). */
 export function canLeaveProject(project: Project | null | undefined, user: User | null | undefined): boolean {
   const role = memberRole(project, user);
-  return role === "editor" || role === "viewer";
+  return role === "editor" || role === "client" || role === "viewer";
 }

@@ -115,10 +115,11 @@ describe("migration SQL rendering", () => {
 describe("database configuration gate", () => {
   const session = { provider: "session" as const, clerk: { publishableKey: "", secretKey: "", jwtKey: "", clockSkewMs: 60_000 } };
   const secure = { appUrl: "https://scope.example.gov.ph", allowedOrigins: ["https://scope.example.gov.ph"] };
+  const mail = { driver: "resend" as const, from: "Scope Checklist <noreply@iscope.com>", apiKey: "re_test", notifyActivity: true };
 
   it("accepts PostgreSQL in production with a password or a connection string", async () => {
     const { productionConfigProblems, config } = await import("../src/config.ts");
-    const base = { ...config, ...secure, env: "production" as const, auth: session, session: { ...config.session, secureCookie: true } };
+    const base = { ...config, ...secure, env: "production" as const, auth: session, mail, session: { ...config.session, secureCookie: true } };
     const withPassword = productionConfigProblems({ ...base, db: { ...config.db, client: "postgres", password: "s3cret", url: "" } });
     assert.deepEqual(withPassword, []);
     const withUrl = productionConfigProblems({ ...base, db: { ...config.db, client: "postgres", password: "", url: "postgres://u:p@db:5432/scope" } });
@@ -134,10 +135,71 @@ describe("database configuration gate", () => {
       ...secure,
       env: "production",
       auth: session,
+      mail,
       session: { ...config.session, secureCookie: true },
       db: { ...config.db, client: "sqlite", password: "", url: "" },
     });
     assert.ok(problems.some((p) => p.includes("DB_CLIENT=sqlite") && p.includes("postgres")));
+  });
+
+  it("requires Resend in production unless console mail is explicitly allowed", async () => {
+    const { productionConfigProblems, config } = await import("../src/config.ts");
+    const base = {
+      ...config,
+      ...secure,
+      env: "production" as const,
+      auth: session,
+      session: { ...config.session, secureCookie: true },
+      db: { ...config.db, client: "postgres" as const, password: "s3cret", url: "" },
+    };
+    const previous = process.env.ALLOW_CONSOLE_MAIL;
+    delete process.env.ALLOW_CONSOLE_MAIL;
+    try {
+      const blocked = productionConfigProblems({ ...base, mail: { driver: "console", from: "", apiKey: "", notifyActivity: false } });
+      assert.ok(blocked.some((p) => p.includes("RESEND_API_KEY")));
+      process.env.ALLOW_CONSOLE_MAIL = "true";
+      assert.deepEqual(productionConfigProblems({ ...base, mail: { driver: "console", from: "", apiKey: "", notifyActivity: false } }), []);
+      assert.deepEqual(productionConfigProblems({ ...base, mail }), []);
+    } finally {
+      if (previous === undefined) delete process.env.ALLOW_CONSOLE_MAIL;
+      else process.env.ALLOW_CONSOLE_MAIL = previous;
+    }
+  });
+});
+
+describe("mail transport", () => {
+  it("uses Resend when an API key and from address are provided", async () => {
+    const { createMailService, ConsoleMailService, ResendMailService } = await import("../src/domain/services/MailService.ts");
+    assert.ok(createMailService({ driver: "console", from: "", apiKey: "" }) instanceof ConsoleMailService);
+    assert.ok(createMailService({ driver: "resend", from: "Scope Checklist <noreply@iscope.com>", apiKey: "re_test" }) instanceof ResendMailService);
+  });
+
+  it("renders invite, reset and activity templates with html and text", async () => {
+    const { passwordResetMail, projectInviteMail, activityNotificationMail } = await import("../src/domain/mail/templates.ts");
+    const reset = passwordResetMail({ name: "Priya", link: "https://app.test/reset-password?token=abc", expiresMinutes: 60 });
+    assert.match(reset.subject, /password/i);
+    assert.match(reset.text, /https:\/\/app\.test\/reset-password/);
+    assert.match(reset.html, /Reset password/);
+
+    const invite = projectInviteMail({
+      inviteeEmail: "guest@example.com",
+      inviterName: "Daniel",
+      projectName: "Portal",
+      role: "Editor",
+      link: "https://app.test/invitations/tok",
+    });
+    assert.match(invite.subject, /Portal/);
+    assert.match(invite.html, /View invitation/);
+
+    const activity = activityNotificationMail({
+      actorName: "Maya",
+      projectName: "Portal",
+      action: "task.checked",
+      subject: "Login page",
+      projectUrl: "https://app.test/projects/p1",
+    });
+    assert.match(activity.subject, /checked/);
+    assert.match(activity.html, /Open project/);
   });
 });
 
@@ -429,6 +491,11 @@ describe("export document model", () => {
       dueDate: null,
       priority: "medium",
       assignee: null,
+      backend: { assigned: null, assignee: null, status: null },
+      frontend: { assigned: null, assignee: null, status: null },
+      updatedBy: null,
+      attachments: [],
+      tags: [],
       position,
       commentCount: 0,
       createdAt: "2026-01-01T00:00:00.000Z",

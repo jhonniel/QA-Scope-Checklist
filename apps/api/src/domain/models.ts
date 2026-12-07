@@ -19,7 +19,10 @@ import type {
   ProjectStatus,
   SystemRole,
   Task,
+  TaskAttachment,
+  TaskAttachmentKind,
   TaskCheck,
+  GuestClientInfo,
   TaskComment,
   TaskPriority,
   TaskStatus,
@@ -28,8 +31,45 @@ import type {
   User,
   UserSummary,
 } from "@scope/contracts";
-import { guestUserSummary } from "@scope/contracts";
+import { guestUserSummary, normalizePhaseColor, TASK_TAG_DEFAULT_COLOR, TASK_TAG_MAX_LENGTH, TASK_TAGS_MAX_COUNT, type TaskModulePage } from "@scope/contracts";
 import { fromSqlDate, fromSqlDateTime, toBool } from "../db/database.ts";
+
+/** Normalize Module Page entries from the DB or a client payload. */
+export function parseTaskTags(value: unknown): TaskModulePage[] {
+  if (value === null || value === undefined || value === "") return [];
+  let raw: unknown = value;
+  if (typeof value === "string") {
+    try {
+      raw = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const tags: TaskModulePage[] = [];
+  for (const item of raw) {
+    let label = "";
+    let color: string = TASK_TAG_DEFAULT_COLOR;
+    if (typeof item === "string") {
+      label = item === "module_page" ? "MODULE PAGE" : item;
+    } else if (item && typeof item === "object" && "label" in item && typeof (item as { label: unknown }).label === "string") {
+      const row = item as { label: string; color?: unknown };
+      label = row.label === "module_page" ? "MODULE PAGE" : row.label;
+      if (typeof row.color === "string") color = normalizePhaseColor(row.color) ?? TASK_TAG_DEFAULT_COLOR;
+    } else {
+      continue;
+    }
+    label = label.trim().replace(/\s+/g, " ");
+    if (!label || label.length > TASK_TAG_MAX_LENGTH) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push({ label, color });
+    if (tags.length >= TASK_TAGS_MAX_COUNT) break;
+  }
+  return tags;
+}
 
 /**
  * Row shapes as returned by the repositories (snake_case, DB types) and the
@@ -50,6 +90,9 @@ export interface UserRow extends Record<string, unknown> {
   password_hash: string;
   role: string;
   avatar_url: string | null;
+  agency: string | null;
+  office: string | null;
+  special_designation: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -93,6 +136,9 @@ export function toUser(row: UserRow): User {
     email: row.email,
     role: row.role === "admin" ? "admin" : "user",
     avatarUrl: row.avatar_url,
+    agency: row.agency?.trim() || null,
+    office: row.office?.trim() || null,
+    specialDesignation: row.special_designation?.trim() || null,
     createdAt: fromSqlDateTime(row.created_at)!,
     updatedAt: fromSqlDateTime(row.updated_at)!,
   };
@@ -143,6 +189,11 @@ export interface ProjectRow extends Record<string, unknown> {
   o_name: string;
   o_email: string;
   o_avatar_url: string | null;
+  // last editor join (optional)
+  ub_uuid?: string | null;
+  ub_name?: string | null;
+  ub_email?: string | null;
+  ub_avatar_url?: string | null;
 }
 
 export interface MemberRow extends Record<string, unknown> {
@@ -198,6 +249,7 @@ export function toProject(row: ProjectRow, members: ProjectMember[], stats: Proj
     deadline: fromSqlDate(row.deadline),
     stats,
     members,
+    updatedBy: summaryFromPrefix(row, "ub"),
     createdAt: fromSqlDateTime(row.created_at)!,
     updatedAt: fromSqlDateTime(row.updated_at)!,
   };
@@ -231,7 +283,7 @@ export function toInvitation(row: InvitationRow): ProjectInvitation {
     projectUuid: row.project_uuid,
     projectName: row.project_name,
     email: row.email,
-    role: row.role === "editor" ? "editor" : "viewer",
+    role: row.role === "editor" || row.role === "client" ? row.role : "viewer",
     status: row.status as InvitationStatus,
     invitedBy: summaryFromPrefix(row, "i")!,
     createdAt: fromSqlDateTime(row.created_at)!,
@@ -341,12 +393,16 @@ export interface TaskRow extends Record<string, unknown> {
   developer_checked_at: string | null;
   client_checked_at: string | null;
   client_checked_guest_name: string | null;
+  client_checked_guest_agency: string | null;
+  client_checked_guest_office: string | null;
+  client_checked_guest_designation: string | null;
   due_date: string | null;
   priority: string;
   backend_assigned: string | null;
   backend_status: string | null;
   frontend_assigned: string | null;
   frontend_status: string | null;
+  tags: unknown;
   position: number;
   comment_count: number | string;
   created_at: string;
@@ -365,15 +421,34 @@ function toTrackSide(row: TaskRow, side: "backend" | "frontend"): TaskTrackSide 
   };
 }
 
+function clientOrgFromTask(row: TaskRow): GuestClientInfo | null {
+  const agency = row.client_checked_guest_agency?.trim() || null;
+  const office = row.client_checked_guest_office?.trim() || null;
+  const specialDesignation = row.client_checked_guest_designation?.trim() || null;
+  if (!agency && !office && !specialDesignation) return null;
+  return { agency, office, specialDesignation };
+}
+
 function toCheck(row: TaskRow, prefix: "d" | "c", at: string | null): TaskCheck | null {
   if (!at) return null;
+  const guest = prefix === "c" ? clientOrgFromTask(row) : null;
   const by = summaryFromPrefix(row, prefix);
-  if (by) return { checkedBy: by, checkedAt: fromSqlDateTime(at)! };
-  if (prefix === "c") return { checkedBy: guestUserSummary(row.client_checked_guest_name ?? "Guest"), checkedAt: fromSqlDateTime(at)! };
+  if (by) return { checkedBy: by, checkedAt: fromSqlDateTime(at)!, guest };
+  if (prefix === "c") {
+    return {
+      checkedBy: guestUserSummary(row.client_checked_guest_name ?? "Guest"),
+      checkedAt: fromSqlDateTime(at)!,
+      guest: guest ?? {
+        agency: row.client_checked_guest_agency,
+        office: row.client_checked_guest_office,
+        specialDesignation: row.client_checked_guest_designation,
+      },
+    };
+  }
   return null;
 }
 
-export function toTask(row: TaskRow): Task {
+export function toTask(row: TaskRow, attachments: TaskAttachment[] = []): Task {
   return {
     uuid: row.uuid,
     projectUuid: row.project_uuid,
@@ -388,11 +463,69 @@ export function toTask(row: TaskRow): Task {
     assignee: summaryFromPrefix(row, "a"),
     backend: toTrackSide(row, "backend"),
     frontend: toTrackSide(row, "frontend"),
+    updatedBy: summaryFromPrefix(row, "ub"),
+    attachments,
+    tags: parseTaskTags(row.tags),
     position: Number(row.position),
     commentCount: Number(row.comment_count ?? 0),
     createdAt: fromSqlDateTime(row.created_at)!,
     updatedAt: fromSqlDateTime(row.updated_at)!,
   };
+}
+
+export interface AttachmentRow extends Record<string, unknown> {
+  id: number;
+  uuid: string;
+  task_id: number;
+  task_uuid: string;
+  project_id: number;
+  kind: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number | string;
+  storage_key: string;
+  position: number;
+  created_at: string;
+  u_uuid: string;
+  u_name: string;
+  u_email: string;
+  u_avatar_url: string | null;
+}
+
+export function toAttachment(row: AttachmentRow): TaskAttachment {
+  return {
+    uuid: row.uuid,
+    taskUuid: row.task_uuid,
+    kind: row.kind as TaskAttachmentKind,
+    fileName: row.file_name,
+    contentType: row.content_type,
+    sizeBytes: Number(row.size_bytes),
+    url: `/attachments/${row.uuid}/content`,
+    uploadedBy: summaryFromPrefix(row, "u")!,
+    createdAt: fromSqlDateTime(row.created_at)!,
+  };
+}
+
+export interface UploadSessionRow extends Record<string, unknown> {
+  id: number;
+  uuid: string;
+  task_id: number;
+  task_uuid: string;
+  project_id: number;
+  uploaded_by: number;
+  file_name: string;
+  content_type: string;
+  kind: string;
+  size_bytes: number | string;
+  chunk_size: number;
+  chunk_count: number;
+  received_mask: string;
+  temp_key: string;
+  multipart_upload_id: string | null;
+  part_etags: string | null;
+  created_at: string;
+  expires_at: string;
+  completed_at: string | null;
 }
 
 export interface CommentRow extends Record<string, unknown> {

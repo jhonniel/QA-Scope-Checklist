@@ -299,10 +299,12 @@ describe("mock API", () => {
     assert.ok(!snapshot.sections.some((s) => s.uuid === lookup.uuid));
 
     await mockApi.logout();
-    const checked = await mockApi.setPublicClientCheck(share.token!, open.uuid, { clientChecked: true, guestName: "Ana Cruz" });
+    const guest = { guestName: "Ana Cruz", agency: "LGU Camiguin", office: "Mayor's Office", specialDesignation: "UAT Lead" };
+    const checked = await mockApi.setPublicClientCheck(share.token!, open.uuid, { clientChecked: true, ...guest });
     assert.equal(checked.clientCheck?.checkedBy.name, "Ana Cruz");
+    assert.equal(checked.clientCheck?.guest?.agency, "LGU Camiguin");
     assert.equal(isGuestUser(checked.clientCheck?.checkedBy), true);
-    await expectApiError(mockApi.setPublicClientCheck(share.token!, ticked.uuid, { clientChecked: false, guestName: "Ana Cruz" }), 403);
+    await expectApiError(mockApi.setPublicClientCheck(share.token!, ticked.uuid, { clientChecked: false, ...guest }), 403);
 
     await mockApi.login({ email: "jonas@infosoft.ph", password: "password" });
     await expectApiError(mockApi.updateProjectShare(portal.uuid, { enabled: false }), 403);

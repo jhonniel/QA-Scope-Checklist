@@ -8,6 +8,7 @@
 import { computed } from "vue";
 import { SECTION_KIND_LABELS, type ActivityLog, type SectionKind, type TaskCheckSide, type TaskStatus } from "@scope/contracts";
 import { formatRelative } from "@/lib/date";
+import { resolveUserAvatarSrc } from "@/lib/multiavatar";
 import { CHECK_SIDE_LABEL, TASK_STATUS_META } from "@/lib/taskStatus";
 
 const props = withDefaults(
@@ -60,6 +61,8 @@ const actionMeta: Record<ActivityLog["action"], ActionMeta> = {
   "task.status_changed": { verb: "moved", glyph: "edit" },
   "task.deleted": { verb: "deleted", glyph: "edit" },
   "task.assigned": { verb: "assigned", glyph: "user" },
+  "task.attachment_added": { verb: "attached", glyph: "plus" },
+  "task.attachment_deleted": { verb: "removed attachment", glyph: "undo" },
   "comment.added": { verb: "commented on", glyph: "comment" },
   "member.invited": { verb: "invited", glyph: "user" },
   "member.joined": { verb: "—", glyph: "user" },
@@ -76,9 +79,8 @@ const actionMeta: Record<ActivityLog["action"], ActionMeta> = {
 
 const ROLE_LABEL: Record<string, string> = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+function actorAvatar(a: ActivityLog): string {
+  return resolveUserAvatarSrc(a.actor);
 }
 
 function describe(a: ActivityLog): string {
@@ -149,8 +151,10 @@ function select(a: ActivityLog) {
     <!-- List -->
     <TransitionGroup v-else tag="ol" name="feed" class="relative m-0 list-none p-0" :class="compact ? 'space-y-3' : 'space-y-4'">
       <li v-for="a in visible" :key="a.uuid" class="feed-item flex items-start gap-3">
-        <span class="relative mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-sunken text-[10px] font-semibold text-ink" :title="a.actor.name" aria-hidden="true">
-          {{ initials(a.actor.name) }}
+        <span class="relative mt-0.5 inline-block size-8 shrink-0 rounded-full ring-2 ring-surface" :title="a.actor.name" aria-hidden="true">
+          <span class="block size-full overflow-hidden rounded-full bg-surface-sunken">
+            <img :src="actorAvatar(a)" alt="" class="pointer-events-none block size-full max-w-none object-cover object-center" draggable="false" />
+          </span>
           <span
             class="absolute -right-1 -bottom-1 flex size-3.5 items-center justify-center rounded-full ring-2 ring-surface"
             :class="glyphOf(a) === 'check' ? 'bg-accent text-accent-fg' : 'bg-surface-muted text-ink-muted'"

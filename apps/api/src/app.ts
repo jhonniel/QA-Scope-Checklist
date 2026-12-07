@@ -11,11 +11,17 @@ import { ClerkBackendDirectory, type ClerkDirectory } from "./domain/services/Cl
 import { DocxDocumentGenerator } from "./domain/export/DocumentGenerator.ts";
 import { ErrorLogService } from "./domain/services/ErrorLogService.ts";
 import { ExportService } from "./domain/services/ExportService.ts";
+import { ActivityMailNotifier } from "./domain/services/ActivityMailNotifier.ts";
+import { setActivityMailNotifier } from "./domain/services/activityNotifyBridge.ts";
 import { ConsoleMailService, type MailService } from "./domain/services/MailService.ts";
 import { MembershipService } from "./domain/services/MembershipService.ts";
 import { ProjectService } from "./domain/services/ProjectService.ts";
 import { ShareService } from "./domain/services/ShareService.ts";
+import { TaskMediaService } from "./domain/services/TaskMediaService.ts";
 import { TaskRemarkService } from "./domain/services/TaskRemarkService.ts";
+import { LocalMediaStorage } from "./domain/storage/LocalMediaStorage.ts";
+import type { MediaStorage } from "./domain/storage/MediaStorage.ts";
+import { SpacesMediaStorage } from "./domain/storage/SpacesMediaStorage.ts";
 import type { Services } from "./http/context.ts";
 import { ClerkJwtVerifier, clerkSessionMiddleware, type ClerkTokenVerifier } from "./http/middleware/clerk.ts";
 import { errorHandler, notFound } from "./http/middleware/errors.ts";
@@ -35,6 +41,14 @@ export interface AppOptions {
 
 /** Wire services and middleware. Kept separate from `server.ts` so tests can mount the app without listening. */
 export function createApp({ config, db, mail = new ConsoleMailService(), log = console.error, clerk }: AppOptions): { app: Express; services: Services } {
+  setActivityMailNotifier(
+    new ActivityMailNotifier(db, {
+      mail,
+      appUrl: config.appUrl,
+      enabled: config.mail.notifyActivity,
+      log,
+    }),
+  );
   const projects = new ProjectService(db);
   const sessionTtlMs = config.session.ttlDays * 86_400_000;
   const auth = new AuthService(db, {
@@ -56,6 +70,11 @@ export function createApp({ config, db, mail = new ConsoleMailService(), log = c
   }
 
   const remarks = new TaskRemarkService(db);
+  const mediaStorage: MediaStorage =
+    config.media.driver === "spaces" && config.media.spaces
+      ? new SpacesMediaStorage(config.media.spaces)
+      : new LocalMediaStorage(config.media.root);
+  const media = new TaskMediaService(db, projects, mediaStorage);
   const services: Services = {
     auth,
     clerkAuth,
@@ -72,6 +91,7 @@ export function createApp({ config, db, mail = new ConsoleMailService(), log = c
     errors: new ErrorLogService(db, log),
     share: new ShareService(db, projects),
     remarks,
+    media,
   };
 
   const app = express();

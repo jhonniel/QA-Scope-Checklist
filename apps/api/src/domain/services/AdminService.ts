@@ -118,8 +118,25 @@ export class AdminService {
         }
       }
 
-      const detailsChanged = (input.name !== undefined && input.name.trim() !== user.name) || (input.email !== undefined && input.email.toLowerCase() !== user.email);
-      if (detailsChanged) await repos.users.updateProfile(user.id, { name: input.name, email: input.email });
+      const norm = (value: string | null | undefined) => value?.trim() || null;
+      const currentAgency = norm(user.agency);
+      const currentOffice = norm(user.office);
+      const currentDesignation = norm(user.special_designation);
+      const detailsChanged =
+        (input.name !== undefined && input.name.trim() !== user.name) ||
+        (input.email !== undefined && input.email.toLowerCase() !== user.email) ||
+        (input.agency !== undefined && norm(input.agency) !== currentAgency) ||
+        (input.office !== undefined && norm(input.office) !== currentOffice) ||
+        (input.specialDesignation !== undefined && norm(input.specialDesignation) !== currentDesignation);
+      if (detailsChanged) {
+        await repos.users.updateProfile(user.id, {
+          name: input.name,
+          email: input.email,
+          agency: input.agency,
+          office: input.office,
+          specialDesignation: input.specialDesignation,
+        });
+      }
       if (roleChanged) await repos.users.updateRole(user.id, input.role!);
 
       const updated = (await repos.users.findAdminByUuid(userUuid))!;

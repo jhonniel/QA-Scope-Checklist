@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from "express";
+import { Router, raw, type RequestHandler } from "express";
+import { TASK_MEDIA_MAX_CHUNK_BYTES } from "@scope/contracts";
 import type { Config } from "../config.ts";
 import type { Services } from "./context.ts";
 import { AdminController } from "./controllers/AdminController.ts";
@@ -11,6 +12,7 @@ import { ProjectController } from "./controllers/ProjectController.ts";
 import { SectionController } from "./controllers/SectionController.ts";
 import { ShareController } from "./controllers/ShareController.ts";
 import { TaskController } from "./controllers/TaskController.ts";
+import { TaskMediaController } from "./controllers/TaskMediaController.ts";
 import { TaskRemarkController } from "./controllers/TaskRemarkController.ts";
 import { rateLimit } from "./middleware/rateLimit.ts";
 import { fail, ok } from "./response.ts";
@@ -33,6 +35,7 @@ import { fail, ok } from "./response.ts";
  *   DELETE /projects/:uuid           DELETE /tasks/:uuid
  *   GET    /projects/:uuid/sections  GET    /tasks/:uuid/comments
  *   POST   /projects/:uuid/sections  POST   /tasks/:uuid/comments
+ *                                    GET    /tasks/:uuid/activity
  *   POST   /projects/:uuid/sections/reorder
  *   PATCH  /sections/:uuid           GET    /activity?project=&limit=
  *   DELETE /sections/:uuid           GET    /activity?project=&type=&page=&perPage=  (paged; meta)
@@ -75,8 +78,10 @@ export function buildRouter(services: Services, config: Config, deps: RouterDeps
   const projects = new ProjectController(services.projects, services.checklist, services.activity);
   const sections = new SectionController(services.checklist);
   const phases = new PhaseController(services.checklist);
-  const tasks = new TaskController(services.checklist);
+  const tasks = new TaskController(services.checklist, services.activity);
+  const media = new TaskMediaController(services.media);
   const membership = new MembershipController(services.membership);
+  const chunkBody = raw({ type: "*/*", limit: TASK_MEDIA_MAX_CHUNK_BYTES });
   const exports = new ExportController(services.exports);
   const admin = new AdminController(services.admin);
   const errors = new ErrorLogController(services.errors);
@@ -145,6 +150,7 @@ export function buildRouter(services: Services, config: Config, deps: RouterDeps
   router.get("/share/:token", share.snapshot);
   router.get("/share/:token/tasks/:taskUuid/comments", share.comments);
   router.patch("/share/:token/tasks/:taskUuid", publicCheckLimiter, share.setClientCheck);
+  router.get("/share/:token/attachments/:attachmentUuid/content", media.publicContent);
 
   router.get("/projects/:projectUuid/invitations", membership.listInvitations);
   router.post("/projects/:projectUuid/invitations", membership.invite);
@@ -174,6 +180,12 @@ export function buildRouter(services: Services, config: Config, deps: RouterDeps
   router.delete("/tasks/:taskUuid", tasks.remove);
   router.get("/tasks/:taskUuid/comments", tasks.listComments);
   router.post("/tasks/:taskUuid/comments", tasks.addComment);
+  router.get("/tasks/:taskUuid/activity", tasks.listActivity);
+  router.post("/tasks/:taskUuid/attachments/uploads", media.initiate);
+  router.put("/tasks/:taskUuid/attachments/uploads/:uploadUuid/chunks/:index", chunkBody, media.putChunk);
+  router.post("/tasks/:taskUuid/attachments/uploads/:uploadUuid/complete", media.complete);
+  router.delete("/tasks/:taskUuid/attachments/:attachmentUuid", media.remove);
+  router.get("/attachments/:attachmentUuid/content", media.content);
 
   router.get("/activity", projects.activityFeed);
 

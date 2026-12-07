@@ -156,6 +156,17 @@ describe("administration", () => {
     assert.equal((await maya.patch(`/admin/users/${USERS.jonas.uuid}`, { nope: 1 })).status, 422);
     assert.equal((await maya.patch(`/admin/users/${USERS.jonas.uuid}`, {})).status, 422);
     assert.equal(data(await maya.patch(`/admin/users/${USERS.jonas.uuid}`, { name: "Jonas B. Lim" })).name, "Jonas B. Lim");
+    const org = data(
+      await maya.patch(`/admin/users/${USERS.jonas.uuid}`, {
+        agency: " City Hall ",
+        office: "Treasurer's Office",
+        specialDesignation: "UAT Reviewer",
+      }),
+    );
+    assert.equal(org.agency, "City Hall");
+    assert.equal(org.office, "Treasurer's Office");
+    assert.equal(org.specialDesignation, "UAT Reviewer");
+    assert.equal(data(await maya.patch(`/admin/users/${USERS.jonas.uuid}`, { agency: "", office: null, specialDesignation: "  " })).agency, null);
     assert.equal((await maya.patch(`/admin/users/${UNKNOWN_UUID}`, { name: "Nobody" })).status, 404);
   });
 

@@ -14,22 +14,52 @@ import { ChecklistSectionCard } from "@/modules/checklist/ChecklistSectionCard";
 import { ProgressChartPreview } from "@/modules/export/ProgressChartPreview";
 import { FormAlert } from "@/modules/auth/AuthLayout";
 
-const GUEST_NAME_KEY = "scope-public-guest-name";
+const GUEST_PROFILE_KEY = "scope-public-guest-profile";
 
-function readGuestName(): string {
-  try {
-    return sessionStorage.getItem(GUEST_NAME_KEY) ?? "";
-  } catch {
-    return "";
-  }
+interface GuestProfile {
+  name: string;
+  agency: string;
+  office: string;
+  specialDesignation: string;
 }
 
-function writeGuestName(name: string): void {
+const emptyProfile = (): GuestProfile => ({ name: "", agency: "", office: "", specialDesignation: "" });
+
+function readGuestProfile(): GuestProfile {
   try {
-    sessionStorage.setItem(GUEST_NAME_KEY, name);
+    const raw = sessionStorage.getItem(GUEST_PROFILE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<GuestProfile>;
+      return {
+        name: typeof parsed.name === "string" ? parsed.name : "",
+        agency: typeof parsed.agency === "string" ? parsed.agency : "",
+        office: typeof parsed.office === "string" ? parsed.office : "",
+        specialDesignation: typeof parsed.specialDesignation === "string" ? parsed.specialDesignation : "",
+      };
+    }
+    // Migrate the older name-only key once.
+    const legacy = sessionStorage.getItem("scope-public-guest-name");
+    if (legacy) return { ...emptyProfile(), name: legacy };
   } catch {
     /* private mode */
   }
+  return emptyProfile();
+}
+
+function writeGuestProfile(profile: GuestProfile): void {
+  try {
+    sessionStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    /* private mode */
+  }
+}
+
+function missingGuestField(profile: GuestProfile): string | null {
+  if (profile.name.trim().length < 2) return "Enter your name before ticking Client.";
+  if (profile.agency.trim().length < 2) return "Enter your agency before ticking Client.";
+  if (profile.office.trim().length < 2) return "Enter your office before ticking Client.";
+  if (profile.specialDesignation.trim().length < 2) return "Enter your special designation before ticking Client.";
+  return null;
 }
 
 /** Unauthenticated project view: selected scopes, full tasks, Client ticks only. */
@@ -37,7 +67,7 @@ export function PublicSharePage() {
   const { token = "" } = useParams();
   const [snapshot, setSnapshot] = useState<PublicShareSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [guestName, setGuestName] = useState(readGuestName);
+  const [guest, setGuest] = useState(readGuestProfile);
   const [guestError, setGuestError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -91,17 +121,50 @@ export function PublicSharePage() {
     });
   }, []);
 
+  const patchGuest = (field: keyof GuestProfile, value: string) => {
+    setGuest((current) => {
+      const next = { ...current, [field]: value };
+      return next;
+    });
+    setGuestError(null);
+  };
+
+  const persistGuest = () => {
+    const next = {
+      name: guest.name.trim(),
+      agency: guest.agency.trim(),
+      office: guest.office.trim(),
+      specialDesignation: guest.specialDesignation.trim(),
+    };
+    setGuest(next);
+    writeGuestProfile(next);
+  };
+
   const toggleCheck = async (task: Task, side: TaskCheckSide) => {
     if (side !== "client") return;
-    const name = guestName.trim();
-    if (task.clientCheck === null && name.length < 2) {
-      setGuestError("Enter your name before ticking Client.");
-      return;
+    const profile = {
+      name: guest.name.trim(),
+      agency: guest.agency.trim(),
+      office: guest.office.trim(),
+      specialDesignation: guest.specialDesignation.trim(),
+    };
+    if (task.clientCheck === null) {
+      const missing = missingGuestField(profile);
+      if (missing) {
+        setGuestError(missing);
+        return;
+      }
     }
     setGuestError(null);
-    writeGuestName(name);
+    writeGuestProfile(profile);
     try {
-      const saved = await api.setPublicClientCheck(token, task.uuid, { clientChecked: task.clientCheck === null, guestName: name });
+      const saved = await api.setPublicClientCheck(token, task.uuid, {
+        clientChecked: task.clientCheck === null,
+        guestName: profile.name,
+        agency: profile.agency,
+        office: profile.office,
+        specialDesignation: profile.specialDesignation,
+      });
       applyTask(saved);
     } catch (err) {
       setGuestError(err instanceof ApiError ? err.message : "Could not update the Client check.");
@@ -122,9 +185,7 @@ export function PublicSharePage() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 py-6">
-        {error && !snapshot && (
-          <EmptyState title="This link is not available" description={error} />
-        )}
+        {error && !snapshot && <EmptyState title="This link is not available" description={error} />}
 
         {!error && !snapshot && (
           <div className="space-y-4">
@@ -163,21 +224,50 @@ export function PublicSharePage() {
             )}
 
             <div className="mt-5 rounded-2xl border border-line bg-surface px-4 py-3">
-              <Input
-                label="Your name"
-                value={guestName}
-                onChange={(e) => {
-                  setGuestName(e.target.value);
-                  setGuestError(null);
-                }}
-                onBlur={() => writeGuestName(guestName.trim())}
-                placeholder="Shown on Client checks"
-                error={guestError ?? undefined}
-              />
-              <p className="mt-1.5 text-xs text-ink-faint">Used when you tick Client. Developer checks stay with the project team.</p>
+              <p className="text-sm font-medium text-ink">Your information</p>
+              <p className="mt-0.5 text-xs text-ink-faint">Required before you tick Client. Developer checks stay with the project team.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Input
+                  label="Name"
+                  value={guest.name}
+                  onChange={(e) => patchGuest("name", e.target.value)}
+                  onBlur={persistGuest}
+                  placeholder="Full name"
+                  required
+                />
+                <Input
+                  label="Agency"
+                  value={guest.agency}
+                  onChange={(e) => patchGuest("agency", e.target.value)}
+                  onBlur={persistGuest}
+                  placeholder="e.g. LGU / Department"
+                  required
+                />
+                <Input
+                  label="Office"
+                  value={guest.office}
+                  onChange={(e) => patchGuest("office", e.target.value)}
+                  onBlur={persistGuest}
+                  placeholder="e.g. Records Office"
+                  required
+                />
+                <Input
+                  label="Special Designation"
+                  value={guest.specialDesignation}
+                  onChange={(e) => patchGuest("specialDesignation", e.target.value)}
+                  onBlur={persistGuest}
+                  placeholder="e.g. Barangay Secretary"
+                  required
+                />
+              </div>
+              {guestError && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  {guestError}
+                </p>
+              )}
             </div>
 
-            {guestError && !guestName.trim() && (
+            {guestError && !guest.name.trim() && (
               <div className="mt-3">
                 <FormAlert>{guestError}</FormAlert>
               </div>

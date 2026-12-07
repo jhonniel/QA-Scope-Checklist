@@ -7,9 +7,11 @@ import { userSummaryColumns, type MemberRow, type ProjectRow, type StatsRow } fr
 const PROJECT_SELECT = `
   SELECT p.id, p.uuid, p.owner_id, p.name, p.description, p.status, p.start_date, p.deadline, p.created_at, p.updated_at,
          p.share_enabled, p.share_token,
-         ${userSummaryColumns("o", "o")}
+         ${userSummaryColumns("o", "o")},
+         ${userSummaryColumns("ub", "ub")}
   FROM projects p
-  INNER JOIN users o ON o.id = p.owner_id`;
+  INNER JOIN users o ON o.id = p.owner_id
+  LEFT JOIN users ub ON ub.id = p.updated_by`;
 
 /** Same projection plus `deleted_at` — only the admin registry reads soft-deleted rows. */
 const ADMIN_PROJECT_SELECT = PROJECT_SELECT.replace("p.updated_at,", "p.updated_at, p.deleted_at,");
@@ -61,8 +63,12 @@ export class ProjectRepository {
     return (await this.findById(result.insertId))!;
   }
 
-  async touch(projectId: number): Promise<void> {
-    await this.db.execute("UPDATE projects SET updated_at = ? WHERE id = ?", [nowSql(), projectId]);
+  async touch(projectId: number, updatedById?: number | null): Promise<void> {
+    if (updatedById === undefined) {
+      await this.db.execute("UPDATE projects SET updated_at = ? WHERE id = ?", [nowSql(), projectId]);
+      return;
+    }
+    await this.db.execute("UPDATE projects SET updated_at = ?, updated_by = ? WHERE id = ?", [nowSql(), updatedById, projectId]);
   }
 
   async update(
@@ -75,6 +81,7 @@ export class ProjectRepository {
       deadline?: string | null;
       shareEnabled?: boolean;
       shareToken?: string | null;
+      updatedById?: number | null;
     },
   ): Promise<ProjectRow> {
     const sets: string[] = [];
@@ -90,6 +97,7 @@ export class ProjectRepository {
     if (patch.deadline !== undefined) set("deadline", patch.deadline);
     if (patch.shareEnabled !== undefined) set("share_enabled", patch.shareEnabled);
     if (patch.shareToken !== undefined) set("share_token", patch.shareToken);
+    if (patch.updatedById !== undefined) set("updated_by", patch.updatedById);
     set("updated_at", nowSql());
     params.push(id);
     await this.db.execute(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`, params);
@@ -145,11 +153,11 @@ export class ProjectRepository {
   membersFor(projectIds: number[]): Promise<MemberRow[]> {
     if (projectIds.length === 0) return Promise.resolve([]);
     return this.db.query<MemberRow>(
-      `SELECT m.uuid, m.project_id, m.role, m.joined_at, ${userSummaryColumns("u", "u")}
+      `SELECT m.uuid, m.project_id, m.user_id, m.role, m.joined_at, ${userSummaryColumns("u", "u")}
        FROM project_members m
        INNER JOIN users u ON u.id = m.user_id
        WHERE m.project_id IN (${placeholders(projectIds.length)})
-       ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, m.joined_at ASC`,
+       ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 WHEN 'client' THEN 2 ELSE 3 END, m.joined_at ASC`,
       projectIds,
     );
   }

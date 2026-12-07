@@ -4,7 +4,8 @@ import type { Queryable, SqlParam } from "../../db/database.ts";
 import { nowSql } from "../../db/database.ts";
 import type { AdminUserRow, UserRow } from "../models.ts";
 
-const COLUMNS = "id, uuid, name, email, password_hash, role, avatar_url, created_at, updated_at, deleted_at, disabled_at, approved_at, clerk_user_id";
+const COLUMNS =
+  "id, uuid, name, email, password_hash, role, avatar_url, agency, office, special_designation, created_at, updated_at, deleted_at, disabled_at, approved_at, clerk_user_id";
 /** Same columns prefixed for joins (`u.`). */
 export const USER_COLUMNS_U = COLUMNS.split(", ")
   .map((c) => `u.${c}`)
@@ -50,9 +51,19 @@ export class UserRepository {
     await this.db.execute("UPDATE users SET clerk_user_id = ?, updated_at = ? WHERE id = ?", [clerkUserId, nowSql(), id]);
   }
 
-  async updateProfile(id: number, patch: { name?: string; email?: string }): Promise<UserRow> {
+  async updateProfile(
+    id: number,
+    patch: {
+      name?: string;
+      email?: string;
+      avatarUrl?: string | null;
+      agency?: string | null;
+      office?: string | null;
+      specialDesignation?: string | null;
+    },
+  ): Promise<UserRow> {
     const sets: string[] = [];
-    const params: (string | number)[] = [];
+    const params: (string | number | null)[] = [];
     if (patch.name !== undefined) {
       sets.push("name = ?");
       params.push(patch.name.trim());
@@ -60,6 +71,22 @@ export class UserRepository {
     if (patch.email !== undefined) {
       sets.push("email = ?");
       params.push(patch.email.toLowerCase());
+    }
+    if (patch.avatarUrl !== undefined) {
+      sets.push("avatar_url = ?");
+      params.push(patch.avatarUrl);
+    }
+    if (patch.agency !== undefined) {
+      sets.push("agency = ?");
+      params.push(patch.agency?.trim() || null);
+    }
+    if (patch.office !== undefined) {
+      sets.push("office = ?");
+      params.push(patch.office?.trim() || null);
+    }
+    if (patch.specialDesignation !== undefined) {
+      sets.push("special_designation = ?");
+      params.push(patch.specialDesignation?.trim() || null);
     }
     sets.push("updated_at = ?");
     params.push(nowSql(), id);

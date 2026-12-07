@@ -14,9 +14,9 @@ import {
 } from "@scope/contracts";
 import { nowSql, toBool, type Database, type Queryable } from "../../db/database.ts";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors.ts";
-import { toComment, toPhase, toSection, toSectionReference, toStats, toTask, type Actor, type ProjectRow, type SectionRow } from "../models.ts";
+import { toAttachment, toComment, toPhase, toSection, toSectionReference, toStats, toTask, type Actor, type ProjectRow, type SectionRow } from "../models.ts";
 import { repositories, type Repositories } from "../repositories/index.ts";
-import { assertCanEdit, type ProjectService } from "./ProjectService.ts";
+import { assertCanShare, type ProjectService } from "./ProjectService.ts";
 
 function redactUser(user: UserSummary): UserSummary {
   return { ...user, email: "" };
@@ -24,12 +24,18 @@ function redactUser(user: UserSummary): UserSummary {
 
 const emptyTrack = { assigned: null, assignee: null, status: null } as const;
 
-function redactTask(task: Task): Task {
+function redactTask(task: Task, shareToken?: string): Task {
   return {
     ...task,
     developerCheck: task.developerCheck ? { ...task.developerCheck, checkedBy: redactUser(task.developerCheck.checkedBy) } : null,
     clientCheck: task.clientCheck ? { ...task.clientCheck, checkedBy: redactUser(task.clientCheck.checkedBy) } : null,
     assignee: task.assignee ? redactUser(task.assignee) : null,
+    updatedBy: task.updatedBy ? redactUser(task.updatedBy) : null,
+    attachments: task.attachments.map((attachment) => ({
+      ...attachment,
+      uploadedBy: redactUser(attachment.uploadedBy),
+      url: shareToken ? `/share/${shareToken}/attachments/${attachment.uuid}/content` : attachment.url,
+    })),
     // Backend / Frontend track is members-only.
     backend: { ...emptyTrack },
     frontend: { ...emptyTrack },
@@ -56,7 +62,8 @@ export class ShareService {
   ) {}
 
   async settings(actor: Actor, projectUuid: string): Promise<ProjectShareSettings> {
-    const { project } = await this.projects.requireEditable(actor, projectUuid);
+    const { project, access } = await this.projects.requireViewable(actor, projectUuid);
+    assertCanShare(access);
     const sections = await repositories(this.db).sections.listByProject(project.id);
     return this.toSettings(project, sections);
   }
@@ -64,7 +71,7 @@ export class ShareService {
   async update(actor: Actor, projectUuid: string, input: UpdateProjectShareInput): Promise<ProjectShareSettings> {
     return this.db.transaction(async (tx) => {
       const { project, access } = await this.projects.requireViewable(actor, projectUuid, tx);
-      assertCanEdit(access);
+      assertCanShare(access);
       const repos = repositories(tx);
 
       let token = project.share_token ?? null;
@@ -124,7 +131,16 @@ export class ShareService {
     const sections = await this.presentSections(repos, sectionRows);
     const publicIds = new Set(sectionRows.map((row) => row.id));
     const allTasks = await repos.tasks.listByProject(project.id);
-    const tasks = allTasks.filter((row) => publicIds.has(row.section_id)).map((row) => redactTask(toTask(row)));
+    const attachmentRows = await repos.attachments.listByProject(project.id);
+    const attachmentsByTask = new Map<number, ReturnType<typeof toAttachment>[]>();
+    for (const row of attachmentRows) {
+      const list = attachmentsByTask.get(row.task_id) ?? [];
+      list.push(toAttachment(row));
+      attachmentsByTask.set(row.task_id, list);
+    }
+    const tasks = allTasks
+      .filter((row) => publicIds.has(row.section_id))
+      .map((row) => redactTask(toTask(row, attachmentsByTask.get(row.id) ?? []), token));
     const phases = await this.publicPhases(repos, project.id, sectionRows);
     return {
       token,
@@ -150,23 +166,40 @@ export class ShareService {
       const { task, repos } = await this.requirePublicTask(token, taskUuid, tx);
       const state = (await repos.tasks.checkState(task.id))!;
       const currentlyChecked = state.client_checked_at !== null;
-      if (input.clientChecked === currentlyChecked) return redactTask(toTask(task));
+      if (input.clientChecked === currentlyChecked) {
+        const attachments = (await repos.attachments.listByTask(task.id)).map(toAttachment);
+        return redactTask(toTask(task, attachments), token);
+      }
 
       if (!input.clientChecked && state.client_checked_by !== null) {
         throw new ForbiddenError("Only the project team can clear a Client check made by a member.");
       }
 
       const guestName = (input.guestName ?? "").trim();
+      const agency = (input.agency ?? "").trim();
+      const office = (input.office ?? "").trim();
+      const specialDesignation = (input.specialDesignation ?? "").trim();
       if (input.clientChecked) {
-        if (guestName.length < 2) throw new ValidationError([{ field: "guestName", message: "Enter your name." }]);
-        if (guestName.length > 80) throw new ValidationError([{ field: "guestName", message: "Use at most 80 characters." }]);
+        const fields: { field: string; message: string }[] = [];
+        if (guestName.length < 2) fields.push({ field: "guestName", message: "Enter your name." });
+        else if (guestName.length > 80) fields.push({ field: "guestName", message: "Use at most 80 characters." });
+        if (agency.length < 2) fields.push({ field: "agency", message: "Enter your agency." });
+        else if (agency.length > 160) fields.push({ field: "agency", message: "Use at most 160 characters." });
+        if (office.length < 2) fields.push({ field: "office", message: "Enter your office." });
+        else if (office.length > 160) fields.push({ field: "office", message: "Use at most 160 characters." });
+        if (specialDesignation.length < 2) fields.push({ field: "specialDesignation", message: "Enter your special designation." });
+        else if (specialDesignation.length > 160) fields.push({ field: "specialDesignation", message: "Use at most 160 characters." });
+        if (fields.length > 0) throw new ValidationError(fields);
       }
 
       const updated = await repos.tasks.update(task.id, {
-        clientCheck: input.clientChecked ? { userId: null, guestName, at: nowSql() } : null,
+        clientCheck: input.clientChecked
+          ? { userId: null, guestName, agency, office, specialDesignation, at: nowSql() }
+          : null,
       });
       await repos.projects.touch(task.project_id);
-      return redactTask(toTask(updated));
+      const attachments = (await repos.attachments.listByTask(updated.id)).map(toAttachment);
+      return redactTask(toTask(updated, attachments), token);
     });
   }
 

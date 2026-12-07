@@ -36,6 +36,9 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [agency, setAgency] = useState("");
+  const [office, setOffice] = useState("");
+  const [specialDesignation, setSpecialDesignation] = useState("");
   const [role, setRole] = useState<SystemRole>("user");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -51,6 +54,9 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
     if (!user) return;
     setName(user.name);
     setEmail(user.email);
+    setAgency(user.agency ?? "");
+    setOffice(user.office ?? "");
+    setSpecialDesignation(user.specialDesignation ?? "");
     setRole(user.role);
   }, [user]);
 
@@ -73,18 +79,43 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
 
   if (!user) return null;
 
-  const dirty = name.trim() !== user.name || email.trim().toLowerCase() !== user.email;
+  const agencyValue = agency.trim();
+  const officeValue = office.trim();
+  const designationValue = specialDesignation.trim();
+  const dirty =
+    name.trim() !== user.name ||
+    email.trim().toLowerCase() !== user.email ||
+    agencyValue !== (user.agency ?? "") ||
+    officeValue !== (user.office ?? "") ||
+    designationValue !== (user.specialDesignation ?? "");
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!dirty) return;
     const ok = await run(async () => {
-      const input: { name?: string; email?: string } = {};
+      const input: {
+        name?: string;
+        email?: string;
+        agency?: string | null;
+        office?: string | null;
+        specialDesignation?: string | null;
+      } = {};
       if (name.trim() !== user.name) input.name = name.trim();
       if (email.trim().toLowerCase() !== user.email) input.email = email.trim().toLowerCase();
+      if (agencyValue !== (user.agency ?? "")) input.agency = agencyValue || null;
+      if (officeValue !== (user.office ?? "")) input.office = officeValue || null;
+      if (designationValue !== (user.specialDesignation ?? "")) input.specialDesignation = designationValue || null;
       const updated = await api.adminUpdateUser(user.uuid, input);
       onUpdated(updated);
-      if (isSelf) patchCurrentUser({ name: updated.name, email: updated.email });
+      if (isSelf) {
+        patchCurrentUser({
+          name: updated.name,
+          email: updated.email,
+          agency: updated.agency,
+          office: updated.office,
+          specialDesignation: updated.specialDesignation,
+        });
+      }
     });
     if (ok) setNotice("Account details saved.");
   };
@@ -230,6 +261,41 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
             }}
             error={fieldErrors.email}
             inputMode="email"
+            autoComplete="off"
+          />
+          <p className="pt-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">Client details</p>
+          <p className="text-xs text-ink-faint">Used when this account ticks Client on a checklist.</p>
+          <Input
+            label="Agency"
+            value={agency}
+            onChange={(e) => {
+              setAgency(e.target.value);
+              clearField("agency");
+            }}
+            error={fieldErrors.agency}
+            placeholder="e.g. LGU / Department"
+            autoComplete="off"
+          />
+          <Input
+            label="Office"
+            value={office}
+            onChange={(e) => {
+              setOffice(e.target.value);
+              clearField("office");
+            }}
+            error={fieldErrors.office}
+            placeholder="e.g. Records Office"
+            autoComplete="off"
+          />
+          <Input
+            label="Special Designation"
+            value={specialDesignation}
+            onChange={(e) => {
+              setSpecialDesignation(e.target.value);
+              clearField("specialDesignation");
+            }}
+            error={fieldErrors.specialDesignation}
+            placeholder="e.g. Barangay Secretary"
             autoComplete="off"
           />
           <Button type="submit" variant="primary" size="sm" loading={submitting} disabled={!dirty}>

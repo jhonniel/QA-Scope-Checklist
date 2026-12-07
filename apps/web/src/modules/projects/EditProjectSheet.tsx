@@ -4,6 +4,7 @@ import { Trash2 } from "lucide-react";
 import { PROJECT_NAME_MAX_LENGTH, type Project, type ProjectStatus, type UpdateProjectInput } from "@scope/contracts";
 import { routes } from "@/app/routes";
 import { BottomSheet, Button, ConfirmDialog, Input, SegmentedControl, Textarea } from "@/design-system";
+import { formatRelative } from "@/lib/date";
 import { FormAlert } from "@/modules/auth/AuthLayout";
 import { useFormSubmit } from "@/modules/auth/useFormSubmit";
 import { useAppStore } from "@/store/useAppStore";
@@ -107,6 +108,19 @@ export function EditProjectSheet({ project, open, onClose, canManage }: EditProj
         }
       >
         <form id="edit-project-form" onSubmit={submit} className="flex flex-col gap-4 pt-1" noValidate>
+          <p className="rounded-lg border border-line bg-surface-muted/50 px-3 py-2 text-xs text-ink-muted">
+            {project.updatedBy ? (
+              <>
+                Last edited by <span className="font-medium text-ink">{project.updatedBy.name}</span>
+                {" · "}
+                <time dateTime={project.updatedAt}>{formatRelative(project.updatedAt)}</time>
+              </>
+            ) : (
+              <>
+                Last updated <time dateTime={project.updatedAt}>{formatRelative(project.updatedAt)}</time>
+              </>
+            )}
+          </p>
           <Input
             label="Name"
             value={name}

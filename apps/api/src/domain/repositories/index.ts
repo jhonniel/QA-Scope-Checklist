@@ -13,6 +13,7 @@ import { SectionReferenceRepository } from "./SectionReferenceRepository.ts";
 import { SectionRepository } from "./SectionRepository.ts";
 import { SessionRepository } from "./SessionRepository.ts";
 import { StatsRepository } from "./StatsRepository.ts";
+import { TaskAttachmentRepository } from "./TaskAttachmentRepository.ts";
 import { TaskRepository } from "./TaskRepository.ts";
 import { UserRepository } from "./UserRepository.ts";
 
@@ -25,6 +26,7 @@ export interface Repositories {
   sections: SectionRepository;
   references: SectionReferenceRepository;
   tasks: TaskRepository;
+  attachments: TaskAttachmentRepository;
   comments: CommentRepository;
   activity: ActivityRepository;
   invitations: InvitationRepository;
@@ -46,6 +48,7 @@ export function repositories(db: Queryable): Repositories {
     sections: new SectionRepository(db),
     references: new SectionReferenceRepository(db),
     tasks: new TaskRepository(db),
+    attachments: new TaskAttachmentRepository(db),
     comments: new CommentRepository(db),
     activity: new ActivityRepository(db),
     invitations: new InvitationRepository(db),
@@ -73,6 +76,7 @@ export {
   SectionRepository,
   SessionRepository,
   StatsRepository,
+  TaskAttachmentRepository,
   TaskRepository,
   UserRepository,
 };

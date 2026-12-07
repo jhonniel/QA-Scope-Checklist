@@ -8,6 +8,8 @@ import { canEditProject } from "@/lib/permissions";
 import { sectionProgress } from "@/lib/stats";
 import { useCompletionCelebration } from "@/lib/useCompletionCelebration";
 import { AnimatedNumber, Button, Card, ConfettiBurst, EmptyState, ProgressRing, Skeleton, TaskRowSkeleton } from "@/design-system";
+import { FormAlert } from "@/modules/auth/AuthLayout";
+import { ApiError } from "@/services/api";
 import { selectProject, selectProjectLoadState, selectSectionsOrEmpty, selectTasksOrEmpty, useAppStore } from "@/store/useAppStore";
 import { EditSectionSheet } from "./EditSectionSheet";
 import { SectionReferences } from "./SectionReferences";
@@ -37,7 +39,18 @@ export function SectionPage() {
   const { openTask, taskUuid } = useTaskSheet();
   const [query, setQuery] = useSearchQuery();
   const [editing, setEditing] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const navigate = useNavigate();
+
+  const onToggleCheck = async (taskUuidToToggle: string, side: Parameters<typeof toggleCheck>[1]) => {
+    setCheckError(null);
+    try {
+      await toggleCheck(taskUuidToToggle, side);
+    } catch (err) {
+      const detail = ApiError.is(err) && err.fields[0] ? err.fields[0].message : ApiError.message(err);
+      setCheckError(detail);
+    }
+  };
 
   useEffect(() => {
     if (!projectUuid) return;
@@ -151,7 +164,7 @@ export function SectionPage() {
         ) : (
           <TaskList
             tasks={filtered}
-            onToggleCheck={(t, side) => void toggleCheck(t.uuid, side)}
+            onToggleCheck={(t, side) => void onToggleCheck(t.uuid, side)}
             onOpen={(t) => openTask(t.uuid)}
             onReorder={isFiltering ? undefined : (ordered) => void reorderTasks(projectUuid, sectionUuid, ordered.map((t) => t.uuid))}
             selectedUuid={taskUuid}
@@ -160,6 +173,16 @@ export function SectionPage() {
             readOnly={!canEdit}
           />
         )}
+        {checkError ? (
+          <div className="px-3 py-2">
+            <FormAlert>
+              {checkError}{" "}
+              <Link to={routes.profile()} className="font-medium underline underline-offset-2">
+                Open Profile
+              </Link>
+            </FormAlert>
+          </div>
+        ) : null}
         {ready && !isFiltering && canEdit && (
           <QuickAddTask
             className={isFiltering ? "-mx-3 mt-1" : "-mx-3 mt-1 lg:mx-0 lg:ml-5"}

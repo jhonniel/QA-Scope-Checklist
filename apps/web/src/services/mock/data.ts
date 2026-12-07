@@ -35,10 +35,10 @@ const uuid = (group: string, n: number) => `${group}0000-0000-4000-8000-${String
 // ---------------------------------------------------------------------------
 
 export const users: User[] = [
-  { uuid: uuid("a1a1", 1), name: "Maya Santos", email: "maya@infosoft.ph", role: "admin", avatarUrl: null, createdAt: hoursAgo(2000), updatedAt: hoursAgo(10) },
-  { uuid: uuid("a1a1", 2), name: "Daniel Reyes", email: "daniel@infosoft.ph", role: "user", avatarUrl: null, createdAt: hoursAgo(1800), updatedAt: hoursAgo(30) },
-  { uuid: uuid("a1a1", 3), name: "Priya Nair", email: "priya@infosoft.ph", role: "user", avatarUrl: null, createdAt: hoursAgo(1500), updatedAt: hoursAgo(5) },
-  { uuid: uuid("a1a1", 4), name: "Jonas Lim", email: "jonas@infosoft.ph", role: "user", avatarUrl: null, createdAt: hoursAgo(900), updatedAt: hoursAgo(72) },
+  { uuid: uuid("a1a1", 1), name: "Maya Santos", email: "maya@infosoft.ph", role: "admin", avatarUrl: null, agency: null, office: null, specialDesignation: null, createdAt: hoursAgo(2000), updatedAt: hoursAgo(10) },
+  { uuid: uuid("a1a1", 2), name: "Daniel Reyes", email: "daniel@infosoft.ph", role: "user", avatarUrl: null, agency: null, office: null, specialDesignation: null, createdAt: hoursAgo(1800), updatedAt: hoursAgo(30) },
+  { uuid: uuid("a1a1", 3), name: "Priya Nair", email: "priya@infosoft.ph", role: "user", avatarUrl: null, agency: "LGU Camiguin", office: "Mayor's Office", specialDesignation: "UAT Lead", createdAt: hoursAgo(1500), updatedAt: hoursAgo(5) },
+  { uuid: uuid("a1a1", 4), name: "Jonas Lim", email: "jonas@infosoft.ph", role: "user", avatarUrl: null, agency: null, office: null, specialDesignation: null, createdAt: hoursAgo(900), updatedAt: hoursAgo(72) },
 ];
 
 export const currentUser: User = users[1];
@@ -70,6 +70,7 @@ export const projects: Project[] = [
     deadline: daysFromNow(12),
     stats: emptyStats,
     members: [member(1, daniel, "owner", 500), member(2, maya, "editor", 480), member(3, priya, "editor", 300), member(4, jonas, "viewer", 120)],
+    updatedBy: maya,
     createdAt: hoursAgo(504),
     updatedAt: hoursAgo(2),
   },
@@ -83,6 +84,7 @@ export const projects: Project[] = [
     deadline: daysFromNow(30),
     stats: emptyStats,
     members: [member(5, daniel, "owner", 240), member(6, priya, "viewer", 200)],
+    updatedBy: daniel,
     createdAt: hoursAgo(240),
     updatedAt: hoursAgo(6),
   },
@@ -96,6 +98,7 @@ export const projects: Project[] = [
     deadline: daysFromNow(-2),
     stats: emptyStats,
     members: [member(7, priya, "owner", 960), member(8, daniel, "editor", 900)],
+    updatedBy: null,
     createdAt: hoursAgo(960),
     updatedAt: hoursAgo(26),
   },
@@ -109,6 +112,7 @@ export const projects: Project[] = [
     deadline: daysFromNow(-60),
     stats: emptyStats,
     members: [member(9, daniel, "owner", 2800), member(10, maya, "viewer", 2700)],
+    updatedBy: maya,
     createdAt: hoursAgo(2880),
     updatedAt: hoursAgo(1400),
   },
@@ -244,6 +248,9 @@ const tasksFor = (sec: ChecklistSection, seeds: TaskSeed[]): Task[] =>
       assignee: seed.assignee ?? null,
       backend: { assigned: null, assignee: null, status: null },
       frontend: { assigned: null, assignee: null, status: null },
+      updatedBy: done ? (dev ?? client ?? null) : null,
+      attachments: [],
+      tags: [],
       position,
       commentCount: seed.comments ?? 0,
       createdAt: hoursAgo(300 - position * 3),
@@ -406,6 +413,7 @@ export const deletedProjects: AdminProject[] = [
     deadline: daysFromNow(-120),
     stats: { totalTasks: 0, completedTasks: 0, completionPercent: 0, sectionCount: 1, overdueTasks: 0 },
     members: [member(11, priya, "owner", 4800)],
+    updatedBy: null,
     createdAt: hoursAgo(4800),
     updatedAt: hoursAgo(700),
     deletedAt: hoursAgo(700),

@@ -1,28 +1,17 @@
 import type { UserSummary } from "@scope/contracts";
 import { cn } from "@/lib/cn";
+import { resolveUserAvatarSrc } from "@/lib/multiavatar";
 
 type Size = "xs" | "sm" | "md" | "lg";
 
 const sizeClasses: Record<Size, string> = {
-  xs: "size-5 text-[9px]",
-  sm: "size-7 text-[11px]",
-  md: "size-9 text-xs",
-  lg: "size-12 text-base",
+  xs: "size-5",
+  sm: "size-7",
+  md: "size-9",
+  lg: "size-12",
 };
 
-/* Neutral tints only — avatars must not compete with the single accent. */
-const tints = ["bg-[#e4e4e9] text-[#3b3b45]", "bg-[#d9d9e0] text-[#2b2b33]", "bg-[#ececf0] text-[#4a4a55]", "bg-[#cfcfd7] text-[#1f1f26]"];
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
-}
-
-function tintFor(key: string): string {
-  let hash = 0;
-  for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
-  return tints[Math.abs(hash) % tints.length];
-}
+const imageClass = "pointer-events-none block size-full max-w-none object-cover object-center";
 
 export interface MemberAvatarProps {
   user: UserSummary;
@@ -30,17 +19,27 @@ export interface MemberAvatarProps {
   className?: string;
   /** Hide the tooltip-ish title attribute (e.g. when the name is shown next to it). */
   plain?: boolean;
+  /** Override the resolved image (e.g. live preview while picking). */
+  srcOverride?: string | null;
 }
 
-export function MemberAvatar({ user, size = "md", className, plain }: MemberAvatarProps) {
+/**
+ * Ring lives on the outer shell; overflow clip on the inner mask.
+ * Putting both on one node flattens Multiavatar’s circle edge.
+ */
+export function MemberAvatar({ user, size = "md", className, plain, srcOverride }: MemberAvatarProps) {
+  const src = srcOverride ?? resolveUserAvatarSrc(user);
+
   return (
     <span
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-wide select-none ring-2 ring-surface", sizeClasses[size], tintFor(user.uuid), className)}
+      className={cn("relative inline-block shrink-0 rounded-full bg-transparent ring-2 ring-surface select-none", sizeClasses[size], className)}
       title={plain ? undefined : user.name}
       aria-label={user.name}
       role="img"
     >
-      {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full rounded-full object-cover" /> : initials(user.name)}
+      <span className="block size-full overflow-hidden rounded-full bg-surface-sunken">
+        <img src={src} alt="" className={imageClass} draggable={false} />
+      </span>
     </span>
   );
 }
@@ -61,7 +60,7 @@ export function AvatarStack({ users, max = 4, size = "sm", className }: AvatarSt
         <MemberAvatar key={u.uuid} user={u} size={size} />
       ))}
       {overflow > 0 && (
-        <span className={cn("inline-flex items-center justify-center rounded-full bg-surface-muted font-medium text-ink-muted ring-2 ring-surface", sizeClasses[size])}>
+        <span className={cn("inline-flex items-center justify-center rounded-full bg-surface-muted text-[11px] font-medium text-ink-muted ring-2 ring-surface", sizeClasses[size])}>
           +{overflow}
         </span>
       )}

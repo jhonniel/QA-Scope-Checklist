@@ -159,6 +159,41 @@ describe("auth", () => {
     await c.patch("/auth/profile", { name: USERS.priya.name });
   });
 
+  it("saves Client agency, office and special designation on the profile", async () => {
+    const c = await server.client("priya");
+    const set = await c.patch("/auth/profile", {
+      agency: " LGU Camiguin ",
+      office: "Mayor's Office",
+      specialDesignation: "UAT Lead",
+    });
+    assert.equal(set.status, 200);
+    assert.equal(data(set).agency, "LGU Camiguin");
+    assert.equal(data(set).office, "Mayor's Office");
+    assert.equal(data(set).specialDesignation, "UAT Lead");
+    assert.equal(data(await c.get("/auth/me")).agency, "LGU Camiguin");
+
+    const clear = await c.patch("/auth/profile", { agency: "", office: null, specialDesignation: "  " });
+    assert.equal(clear.status, 200);
+    assert.equal(data(clear).agency, null);
+    assert.equal(data(clear).office, null);
+    assert.equal(data(clear).specialDesignation, null);
+  });
+
+  it("saves and clears a Multiavatar profile pick", async () => {
+    const c = await server.client("priya");
+    const set = await c.patch("/auth/profile", { avatarUrl: "multiavatar:Coral Tide" });
+    assert.equal(set.status, 200);
+    assert.equal(data(set).avatarUrl, "multiavatar:Coral Tide");
+    assert.equal(data(await c.get("/auth/me")).avatarUrl, "multiavatar:Coral Tide");
+
+    assert.equal((await c.patch("/auth/profile", { avatarUrl: "https://example.com/photo.png" })).status, 422);
+    assert.equal((await c.patch("/auth/profile", { avatarUrl: "multiavatar:" })).status, 422);
+
+    const clear = await c.patch("/auth/profile", { avatarUrl: null });
+    assert.equal(clear.status, 200);
+    assert.equal(data(clear).avatarUrl, null);
+  });
+
   it("changes the password, revokes other sessions and keeps the current one", async () => {
     const a = await server.client("jonas");
     const b = await server.client("jonas");

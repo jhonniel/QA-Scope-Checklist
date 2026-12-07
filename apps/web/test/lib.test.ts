@@ -4,7 +4,7 @@ import type { ChecklistSection, Project, Task, User } from "@scope/contracts";
 import { RESOLVED_TASK_STATUSES, TASK_STATUSES, TASK_STATUS_LABELS } from "@scope/contracts";
 import { routeDepth, routes, safeNext } from "@/app/routes";
 import { daysUntil, formatDueDate, formatRelative, isOverdue, parseIsoDate, toIsoDate } from "@/lib/date";
-import { canEditProject, canLeaveProject, canManageMembers, canViewProjectActivity, memberRole } from "@/lib/permissions";
+import { canEditProject, canLeaveProject, canManageMembers, canShareProject, canViewProjectActivity, memberRole } from "@/lib/permissions";
 import { normalizeQuery, projectMatches, searchWorkspace, taskMatches } from "@/lib/search";
 import { progressFillColor } from "@/lib/progressColor";
 import { computeStats, sectionProgress } from "@/lib/stats";
@@ -15,9 +15,21 @@ import { revisionLabel } from "@/modules/checklist/RevisionBadge";
 import { nextCollapsed, parseCollapsedList, serializeCollapsedList } from "@/lib/collapsedSections";
 import { mixTowardWhite, PHASE_TONES, phaseTone, resolvePhaseTone } from "@/modules/projects/phaseTone";
 import { clampTextareaHeight } from "@/lib/autosize";
+import { collectProjectModulePages } from "@/modules/checklist/TaskTags";
 import { ApiError } from "@/services/api/ApiError";
 
-const user = (n: number, role: User["role"] = "user"): User => ({ uuid: `a1a10000-0000-4000-8000-00000000000${n}`, name: `User ${n}`, email: `u${n}@example.com`, role, avatarUrl: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" });
+const user = (n: number, role: User["role"] = "user"): User => ({
+  uuid: `a1a10000-0000-4000-8000-00000000000${n}`,
+  name: `User ${n}`,
+  email: `u${n}@example.com`,
+  role,
+  avatarUrl: null,
+  agency: null,
+  office: null,
+  specialDesignation: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
 const summary = (u: User) => ({ uuid: u.uuid, name: u.name, email: u.email, avatarUrl: u.avatarUrl });
 const task = (status: Task["status"], dueDate: string | null = null): Task =>
   ({ uuid: crypto.randomUUID(), projectUuid: "p", sectionUuid: "s", title: "t", description: null, status, developerCheck: null, clientCheck: null, dueDate, priority: "medium", assignee: null, position: 0, commentCount: 0, createdAt: "", updatedAt: "" }) as Task;
@@ -188,6 +200,7 @@ describe("permissions", () => {
   const viewer = user(3);
   const outsider = user(4);
   const admin = user(5, "admin");
+  const client = user(6);
   const project = {
     uuid: "p",
     owner: summary(owner),
@@ -195,12 +208,14 @@ describe("permissions", () => {
       { uuid: "m1", user: summary(owner), role: "owner", joinedAt: "" },
       { uuid: "m2", user: summary(editor), role: "editor", joinedAt: "" },
       { uuid: "m3", user: summary(viewer), role: "viewer", joinedAt: "" },
+      { uuid: "m4", user: summary(client), role: "client", joinedAt: "" },
     ],
   } as unknown as Project;
 
   it("derives the member role", () => {
     assert.equal(memberRole(project, owner), "owner");
     assert.equal(memberRole(project, editor), "editor");
+    assert.equal(memberRole(project, client), "client");
     assert.equal(memberRole(project, viewer), "viewer");
     assert.equal(memberRole(project, outsider), null);
     assert.equal(memberRole(null, owner), null);
@@ -209,21 +224,31 @@ describe("permissions", () => {
   it("mirrors the backend rules", () => {
     assert.equal(canEditProject(project, owner), true);
     assert.equal(canEditProject(project, editor), true);
+    assert.equal(canEditProject(project, client), true);
     assert.equal(canEditProject(project, viewer), false);
     assert.equal(canEditProject(project, outsider), false);
     assert.equal(canEditProject(project, admin), true);
 
+    assert.equal(canShareProject(project, owner), true);
+    assert.equal(canShareProject(project, editor), true);
+    assert.equal(canShareProject(project, client), false);
+    assert.equal(canShareProject(project, viewer), false);
+    assert.equal(canShareProject(project, admin), true);
+
     assert.equal(canManageMembers(project, owner), true);
     assert.equal(canManageMembers(project, editor), false);
+    assert.equal(canManageMembers(project, client), false);
     assert.equal(canManageMembers(project, admin), true);
 
     assert.equal(canViewProjectActivity(project, owner), true);
     assert.equal(canViewProjectActivity(project, editor), false);
+    assert.equal(canViewProjectActivity(project, client), false);
     assert.equal(canViewProjectActivity(project, viewer), false);
     assert.equal(canViewProjectActivity(project, admin), false);
 
     assert.equal(canLeaveProject(project, owner), false);
     assert.equal(canLeaveProject(project, editor), true);
+    assert.equal(canLeaveProject(project, client), true);
     assert.equal(canLeaveProject(project, viewer), true);
     assert.equal(canLeaveProject(project, outsider), false);
   });
@@ -324,5 +349,21 @@ describe("auto-growing textarea", () => {
     assert.equal(clampTextareaHeight(20, 40, 160), 40);
     assert.equal(clampTextareaHeight(80, 40, 160), 80);
     assert.equal(clampTextareaHeight(400, 40, 160), 160);
+  });
+});
+
+describe("project Module Pages", () => {
+  it("dedupes labels case-insensitively and keeps the first colour", () => {
+    const pages = collectProjectModulePages([
+      { tags: [{ label: "Dashboard", color: "teal" }, { label: "Login", color: "indigo" }] },
+      { tags: [{ label: "dashboard", color: "rose" }, { label: "Reports", color: "amber" }] },
+      { tags: [] },
+      { tags: null },
+    ]);
+    assert.deepEqual(pages, [
+      { label: "Dashboard", color: "teal" },
+      { label: "Login", color: "indigo" },
+      { label: "Reports", color: "amber" },
+    ]);
   });
 });

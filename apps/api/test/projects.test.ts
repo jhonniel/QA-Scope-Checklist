@@ -188,8 +188,22 @@ describe("projects and checklists", () => {
     assert.equal(ticked.developerCheck.checkedBy.uuid, USERS.daniel.uuid);
     assert.ok(ticked.developerCheck.checkedAt, "timestamp is stamped by the server");
 
+    assert.equal((await maya.patch(`/tasks/${task.uuid}`, { clientChecked: true })).status, 422, "Client org details required on profile");
+    assert.equal(
+      (
+        await maya.patch("/auth/profile", {
+          agency: "Infosoft",
+          office: "QA",
+          specialDesignation: "Project Owner",
+        })
+      ).status,
+      200,
+    );
     const clientTick = data(await maya.patch(`/tasks/${task.uuid}`, { clientChecked: true }));
     assert.equal(clientTick.clientCheck.checkedBy.uuid, USERS.maya.uuid);
+    assert.equal(clientTick.clientCheck.guest.agency, "Infosoft");
+    assert.equal(clientTick.clientCheck.guest.office, "QA");
+    assert.equal(clientTick.clientCheck.guest.specialDesignation, "Project Owner");
 
     const unticked = data(await daniel.patch(`/tasks/${task.uuid}`, { developerChecked: false }));
     assert.equal(unticked.developerCheck, null);
@@ -361,6 +375,61 @@ describe("projects and checklists", () => {
     assert.equal(errorCode(await jonas.get(`/activity?project=${PROJECTS.portal}&page=1`)), "forbidden");
     assert.equal((await priya.get(`/activity?project=${PROJECTS.portal}&page=1`)).status, 403, "editors cannot read the activity log");
     assert.equal((await maya.get(`/activity?project=${PROJECTS.portal}&page=1`)).status, 403, "admins cannot read another owner's log");
+  });
+
+  it("stores free-form Module Page tags with colour", async () => {
+    const created = data(await daniel.post("/projects", { name: "Tag Lab" }));
+    const [section] = data(await daniel.get(`/projects/${created.uuid}/sections`));
+    const task = data(
+      await daniel.post(`/projects/${created.uuid}/tasks`, {
+        sectionUuid: section.uuid,
+        title: "Tagged item",
+        tags: [{ label: "Dashboard", color: "teal" }],
+      }),
+    );
+    assert.deepEqual(task.tags, [{ label: "Dashboard", color: "teal" }]);
+
+    const cleared = data(await daniel.patch(`/tasks/${task.uuid}`, { tags: [] }));
+    assert.deepEqual(cleared.tags, []);
+
+    const again = data(
+      await daniel.patch(`/tasks/${task.uuid}`, {
+        tags: [
+          { label: "Dashboard", color: "#2563eb" },
+          { label: "dashboard", color: "rose" },
+          { label: "API", color: "amber" },
+        ],
+      }),
+    );
+    assert.deepEqual(again.tags, [
+      { label: "Dashboard", color: "#2563eb" },
+      { label: "API", color: "amber" },
+    ]);
+    assert.equal((await daniel.patch(`/tasks/${task.uuid}`, { tags: [{ label: "x".repeat(80), color: "teal" }] })).status, 422);
+    assert.equal((await daniel.patch(`/tasks/${task.uuid}`, { tags: [{ label: "Bad", color: "not-a-colour" }] })).status, 422);
+  });
+
+  it("lists per-task activity for any project member", async () => {
+    const created = data(await daniel.post("/projects", { name: "Task Log Lab" }));
+    const [section] = data(await daniel.get(`/projects/${created.uuid}/sections`));
+    const task = data(await daniel.post(`/projects/${created.uuid}/tasks`, { sectionUuid: section.uuid, title: "Track me" }));
+    await daniel.patch(`/tasks/${task.uuid}`, { status: "for_qa" });
+    await daniel.patch(`/tasks/${task.uuid}`, { developerChecked: true });
+    await daniel.post(`/tasks/${task.uuid}/comments`, { body: "Noted." });
+
+    const log = data(await daniel.get(`/tasks/${task.uuid}/activity`));
+    assert.ok(log.some((a: { action: string }) => a.action === "task.created"));
+    assert.ok(log.some((a: { action: string }) => a.action === "task.status_changed"));
+    assert.ok(log.some((a: { action: string }) => a.action === "task.checked"));
+    assert.ok(log.some((a: { action: string }) => a.action === "comment.added"));
+    assert.ok(log.every((a: { actor: { name: string }; createdAt: string }) => a.actor.name && a.createdAt));
+
+    assert.equal((await jonas.get(`/tasks/${task.uuid}/activity`)).status, 404, "non-members cannot read task activity");
+
+    const invite = data(await daniel.post(`/projects/${created.uuid}/invitations`, { email: USERS.jonas.email, role: "viewer" }));
+    await jonas.post(`/invitations/${invite.uuid}/accept`);
+    const viewerLog = data(await jonas.get(`/tasks/${task.uuid}/activity`));
+    assert.ok(viewerLog.length >= 4, "viewers can open the task activity log");
   });
 
   it("optionally groups scopes and revisions into phases", async () => {

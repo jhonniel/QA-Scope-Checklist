@@ -82,6 +82,37 @@ export interface Config {
   migrationsDir: string;
   /** Absolute path of the API package root. */
   packageRoot: string;
+  /**
+   * Task image/video storage. Prefer DigitalOcean Spaces when credentials are set;
+   * otherwise files land under `media.root` on disk (tests / local without Spaces).
+   */
+  media: {
+    driver: "local" | "spaces";
+    root: string;
+    spaces: {
+      key: string;
+      secret: string;
+      endpoint: string;
+      region: string;
+      bucket: string;
+      rootPath: string;
+      /** Signed GET URL lifetime in minutes (`DIGITALOCEAN_SPACES_EXPIRATION`). */
+      expirationMinutes: number;
+    } | null;
+  };
+  /**
+   * Outbound e-mail. Resend when `RESEND_API_KEY` is set; otherwise the console
+   * transport (links appear in the API log — fine for local development).
+   */
+  mail: {
+    driver: "console" | "resend";
+    /** `MAIL_FROM` — verified Resend sender, e.g. `Scope Checklist <noreply@example.com>`. */
+    from: string;
+    /** `RESEND_API_KEY` — empty selects the console driver. */
+    apiKey: string;
+    /** E-mail project members on each activity log entry (`MAIL_ACTIVITY_NOTIFICATIONS`). */
+    notifyActivity: boolean;
+  };
   /** Directory of the built web app to serve from this process, or null when hosted elsewhere. */
   webDist: string | null;
   /** Write one log line per request (off in tests). */
@@ -265,6 +296,41 @@ export function loadConfig(): Config {
     },
     migrationsDir: join(packageRoot, "db", "migrations"),
     packageRoot,
+    media: (() => {
+      const key = env("DIGITALOCEAN_SPACES_KEY", "");
+      const secret = env("DIGITALOCEAN_SPACES_SECRET", "");
+      const spacesConfigured = Boolean(key && secret);
+      return {
+        driver: (spacesConfigured ? "spaces" : "local") as "local" | "spaces",
+        root: resolve(packageRoot, env("MEDIA_ROOT", "storage/task-media")),
+        spaces: spacesConfigured
+          ? {
+              key,
+              secret,
+              endpoint: env("DIGITALOCEAN_SPACES_ENDPOINT", "https://sgp1.digitaloceanspaces.com"),
+              region: env("DIGITALOCEAN_SPACES_REGION", "sgp1"),
+              bucket: env("DIGITALOCEAN_SPACES_BUCKET", "infosoft"),
+              rootPath: env("DIGITALOCEAN_SPACES_ROOT_PATH", "scope-checklist/uploads"),
+              expirationMinutes: int("DIGITALOCEAN_SPACES_EXPIRATION", 30),
+            }
+          : null,
+      };
+    })(),
+    mail: (() => {
+      const apiKey = env("RESEND_API_KEY", "").trim();
+      const from = env("MAIL_FROM", apiKey ? "Scope Checklist <noreply@iscope.com>" : "").trim();
+      if (apiKey && !from) invalidSettings.push('RESEND_API_KEY is set but MAIL_FROM is empty (e.g. "Scope Checklist <noreply@iscope.com>").');
+      if (from && !apiKey && nodeEnv === "production") {
+        invalidSettings.push("MAIL_FROM is set without RESEND_API_KEY.");
+      }
+      return {
+        driver: (apiKey && from ? "resend" : "console") as "console" | "resend",
+        from,
+        apiKey,
+        // Off under NODE_ENV=test so feature suites are not flooded with member fan-out mail.
+        notifyActivity: env("MAIL_ACTIVITY_NOTIFICATIONS", nodeEnv === "test" ? "false" : "true") === "true",
+      };
+    })(),
     webDist: process.env.WEB_DIST ? resolve(packageRoot, process.env.WEB_DIST) : null,
     logRequests: env("LOG_REQUESTS", nodeEnv === "test" ? "false" : "true") === "true",
     trustProxy: int("TRUST_PROXY", 1),
@@ -304,6 +370,11 @@ export function productionConfigProblems(cfg: Config): string[] {
   if (cfg.db.client === "postgres" && !cfg.db.url && !cfg.db.password) problems.push("DB_PASSWORD is empty (or set DATABASE_URL).");
   if (cfg.db.client === "sqlite" && process.env.ALLOW_SQLITE_IN_PRODUCTION !== "true") {
     problems.push("DB_CLIENT=sqlite is not allowed in production. This host uses PostgreSQL — set DB_CLIENT=postgres plus DB_HOST/DB_PASSWORD or DATABASE_URL.");
+  }
+  if (cfg.mail.driver === "console" && process.env.ALLOW_CONSOLE_MAIL !== "true") {
+    problems.push(
+      "Outbound e-mail still uses the console. Set RESEND_API_KEY and MAIL_FROM (verified Resend sender), or ALLOW_CONSOLE_MAIL=true to keep logging reset/invitation links to the server log.",
+    );
   }
   return problems;
 }

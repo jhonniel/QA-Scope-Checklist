@@ -123,11 +123,13 @@ export class ProjectService {
             backendStatus: task.backendStatus,
             frontendAssigned: task.frontendAssigned,
             frontendStatus: task.frontendStatus,
+            updatedById: actor.id,
           });
         }
       }
 
       await repos.sections.refreshCompletion(project.id);
+      await repos.projects.touch(project.id, actor.id);
       await repos.activity.record({
         projectId: project.id,
         actorId: actor.id,
@@ -169,6 +171,7 @@ export class ProjectService {
         startDate: input.startDate,
         deadline: input.deadline,
         status: statusChanged ? input.status : undefined,
+        updatedById: detailsChanged || statusChanged ? actor.id : undefined,
       });
 
       if (detailsChanged) await repos.activity.record({ projectId: project.id, actorId: actor.id, action: "project.updated", subject: updated.name });
@@ -192,11 +195,20 @@ export class ProjectService {
 }
 
 export function canEdit(access: ProjectAccess): boolean {
-  return access === "admin" || access === "owner" || access === "editor";
+  return access === "admin" || access === "owner" || access === "editor" || access === "client";
 }
 
 export function assertCanEdit(access: ProjectAccess): void {
   if (!canEdit(access)) throw new ForbiddenError("Viewers cannot change this project.");
+}
+
+/** Public share settings stay with the project team (not clients). */
+export function canShare(access: ProjectAccess): boolean {
+  return access === "admin" || access === "owner" || access === "editor";
+}
+
+export function assertCanShare(access: ProjectAccess): void {
+  if (!canShare(access)) throw new ForbiddenError("Clients cannot change sharing settings.");
 }
 
 export function canManage(access: ProjectAccess): boolean {

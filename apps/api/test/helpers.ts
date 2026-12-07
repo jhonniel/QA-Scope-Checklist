@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { createApp, type AppOptions } from "../src/app.ts";
 import { config as baseConfig, type Config } from "../src/config.ts";
 import { randomBytes } from "node:crypto";
+import { withAfterCommit } from "../src/db/afterCommit.ts";
 import type { Database } from "../src/db/database.ts";
 import { createPostgresDatabase } from "../src/db/drivers/postgres.ts";
 import { createSqliteDatabase } from "../src/db/drivers/sqlite.ts";
@@ -31,7 +32,7 @@ export async function openTestDatabase(): Promise<{ db: Database; close(): Promi
     const connectionString = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
     if (!connectionString) throw new Error("TEST_DB_CLIENT=postgres needs TEST_DATABASE_URL (or DATABASE_URL).");
     const schema = `test_${randomBytes(6).toString("hex")}`;
-    const db = createPostgresDatabase({ connectionString, schema, max: 4 });
+    const db = withAfterCommit(createPostgresDatabase({ connectionString, schema, max: 4 }));
     await db.raw(`CREATE SCHEMA "${schema}"`);
     await migrate(db, baseConfig.migrationsDir);
     return {
@@ -42,7 +43,7 @@ export async function openTestDatabase(): Promise<{ db: Database; close(): Promi
       },
     };
   }
-  const db = createSqliteDatabase(":memory:", baseConfig.packageRoot);
+  const db = withAfterCommit(createSqliteDatabase(":memory:", baseConfig.packageRoot));
   await migrate(db, baseConfig.migrationsDir);
   return { db, close: () => db.close() };
 }
@@ -132,6 +133,7 @@ export async function startTestServer(overrides: Partial<Config> = {}, appOption
     // Always the built-in sessions unless a test opts into Clerk — a developer's local `.env` must not change the suite.
     auth: { provider: "session", clerk: { publishableKey: "", secretKey: "", jwtKey: "", clockSkewMs: 60_000 } },
     session: { ...baseConfig.session, secureCookie: false },
+    mail: { ...baseConfig.mail, notifyActivity: false },
     logRequests: false,
     ...overrides,
   };
@@ -146,16 +148,17 @@ export async function startTestServer(overrides: Partial<Config> = {}, appOption
   const makeClient = (): Client => {
     let cookie = "";
     const call = async <T,>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<ApiResult<T>> => {
+      const isBinary = typeof Buffer !== "undefined" && Buffer.isBuffer(body);
       const res = await fetch(baseUrl + path, {
         method,
         headers: {
           Accept: "application/json",
           Origin: ORIGIN,
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(body !== undefined && !isBinary && !headers["Content-Type"] ? { "Content-Type": "application/json" } : {}),
           ...(cookie ? { Cookie: cookie } : {}),
           ...headers,
         },
-        body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+        body: body === undefined ? undefined : isBinary ? new Uint8Array(body as Buffer) : typeof body === "string" ? body : JSON.stringify(body),
       });
       const setCookie = res.headers.get("set-cookie");
       if (setCookie) {

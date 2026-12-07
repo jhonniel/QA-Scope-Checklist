@@ -3,6 +3,7 @@ import type { ActivityAction } from "@scope/contracts";
 import type { Queryable, SqlParam } from "../../db/database.ts";
 import { nowSql } from "../../db/database.ts";
 import { userSummaryColumns, type ActivityRow } from "../models.ts";
+import { scheduleActivityNotification } from "../services/activityNotifyBridge.ts";
 
 const SELECT = `
   SELECT a.uuid, p.uuid AS project_uuid, a.action, a.subject, a.meta, a.created_at, ${userSummaryColumns("u", "u")}
@@ -54,15 +55,54 @@ export class ActivityRepository {
     return { rows, total: Number(count?.total ?? 0) };
   }
 
-  async record(input: { projectId: number; actorId: number; action: ActivityAction; subject: string; meta?: Record<string, unknown> | null; createdAt?: string }): Promise<void> {
-    await this.db.execute("INSERT INTO activity_logs (uuid, project_id, actor_id, action, subject, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+  /**
+   * Newest-first history for one task. Matches the dedicated `task_uuid` column,
+   * legacy rows that only stored `meta.taskUuid`, and older title-based task
+   * events when `subjectTitle` is provided.
+   */
+  listForTask(projectId: number, taskUuid: string, options: { subjectTitle?: string; limit?: number } = {}): Promise<ActivityRow[]> {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 200)));
+    const match: string[] = ["a.task_uuid = ?", "(a.meta IS NOT NULL AND a.meta LIKE ?)"];
+    const params: SqlParam[] = [projectId, taskUuid, `%"taskUuid":"${taskUuid}"%`];
+    if (options.subjectTitle) {
+      match.push(
+        `(a.task_uuid IS NULL AND a.subject = ? AND a.action IN ('task.created','task.updated','task.checked','task.unchecked','task.status_changed','task.deleted','task.assigned','comment.added'))`,
+      );
+      params.push(options.subjectTitle);
+    }
+    return this.db.query<ActivityRow>(
+      `${SELECT} WHERE a.project_id = ? AND (${match.join(" OR ")}) ORDER BY a.created_at DESC, a.id DESC LIMIT ${safeLimit}`,
+      params,
+    );
+  }
+
+  async record(input: {
+    projectId: number;
+    actorId: number;
+    action: ActivityAction;
+    subject: string;
+    meta?: Record<string, unknown> | null;
+    taskUuid?: string | null;
+    createdAt?: string;
+  }): Promise<void> {
+    const meta = input.meta ? { ...input.meta } : input.taskUuid ? {} : null;
+    if (meta && input.taskUuid && meta.taskUuid === undefined) meta.taskUuid = input.taskUuid;
+    const subject = input.subject.slice(0, 255);
+    await this.db.execute("INSERT INTO activity_logs (uuid, project_id, actor_id, action, subject, meta, task_uuid, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
       randomUUID(),
       input.projectId,
       input.actorId,
       input.action,
-      input.subject.slice(0, 255),
-      input.meta ? JSON.stringify(input.meta) : null,
+      subject,
+      meta ? JSON.stringify(meta) : null,
+      input.taskUuid ?? null,
       input.createdAt ?? nowSql(),
     ]);
+    scheduleActivityNotification({
+      projectId: input.projectId,
+      actorId: input.actorId,
+      action: input.action,
+      subject,
+    });
   }
 }

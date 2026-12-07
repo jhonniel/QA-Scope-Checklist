@@ -6,9 +6,9 @@ import { defaultPhaseColor, groupSectionsByPhase, SECTION_KIND_LABELS, SECTION_T
 import { routes } from "@/app/routes";
 import { useSearchQuery } from "@/app/layout/useSearchQuery";
 import { cn } from "@/lib/cn";
-import { formatDueDate, formatShortDate, isOverdue, toIsoDate } from "@/lib/date";
+import { formatDueDate, formatRelative, formatShortDate, isOverdue, toIsoDate } from "@/lib/date";
 import { riseIn, staggerChildren } from "@/lib/motion";
-import { canEditProject, canManageMembers, canViewProjectActivity } from "@/lib/permissions";
+import { canEditProject, canManageMembers, canShareProject, canViewProjectActivity } from "@/lib/permissions";
 import { useCollapsedSections } from "@/lib/useCollapsedSections";
 import { sectionProgress } from "@/lib/stats";
 import { useCompletionCelebration } from "@/lib/useCompletionCelebration";
@@ -206,6 +206,7 @@ export function ProjectPage() {
 
   const ready = !!project && loadState === "ready";
   const canEdit = canEditProject(project, currentUser);
+  const canShare = canShareProject(project, currentUser);
   const canManage = canManageMembers(project, currentUser);
   const canViewActivity = canViewProjectActivity(project, currentUser);
   const deadlineOverdue = !!project && project.status === "active" && isOverdue(project.deadline);
@@ -262,6 +263,19 @@ export function ProjectPage() {
             </div>
             <h1 className="mt-2 hidden text-2xl font-semibold tracking-tight text-ink lg:block">{project.name}</h1>
             <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-muted">{project.description}</p>
+            <p className="mt-2 text-xs text-ink-faint">
+              {project.updatedBy ? (
+                <>
+                  Last edited by <span className="font-medium text-ink-muted">{project.updatedBy.name}</span>
+                  {" · "}
+                  <time dateTime={project.updatedAt}>{formatRelative(project.updatedAt)}</time>
+                </>
+              ) : (
+                <>
+                  Updated <time dateTime={project.updatedAt}>{formatRelative(project.updatedAt)}</time>
+                </>
+              )}
+            </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button type="button" onClick={() => setMembersOpen(true)} className="flex items-center gap-2 rounded-lg border border-line bg-surface py-1.5 pr-3 pl-1.5 hover:bg-surface-muted" aria-label="Manage members">
@@ -269,7 +283,7 @@ export function ProjectPage() {
               <span className="text-xs font-medium text-ink-muted">{project.members.length}</span>
               <Users className="size-4 text-ink-faint" aria-hidden />
             </button>
-            {canEdit && (
+            {canShare && (
               <Button variant="secondary" size="icon" onClick={() => setShareOpen(true)} aria-label="Share project">
                 <Share2 className="size-4" aria-hidden />
               </Button>

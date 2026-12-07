@@ -2,6 +2,7 @@ import { createApp } from "./app.ts";
 import { config, productionConfigProblems } from "./config.ts";
 import { createDatabase } from "./db/index.ts";
 import { migrate } from "./db/migrator.ts";
+import { createMailService } from "./domain/services/MailService.ts";
 
 /**
  * Process entry point. Validates the deployment configuration, applies
@@ -22,10 +23,13 @@ async function main() {
   const result = await migrate(db, config.migrationsDir, (m) => console.log(`[db] ${m}`));
   if (result.applied.length > 0) console.log(`[db] applied ${result.applied.length} migration(s)`);
 
-  const { app } = createApp({ config, db });
+  const mail = createMailService(config.mail);
+  const { app } = createApp({ config, db, mail });
   const host = process.env.HOST ?? "0.0.0.0";
   const server = app.listen(config.port, host, () => {
-    console.log(`[api] ${config.env} · http://${host}:${config.port}/api · db=${config.db.client}${config.webDist ? ` · web=${config.webDist}` : ""}`);
+    console.log(
+      `[api] ${config.env} · http://${host}:${config.port}/api · db=${config.db.client} · mail=${config.mail.driver}${config.webDist ? ` · web=${config.webDist}` : ""}`,
+    );
   });
   // Keep-alive sockets should not outlive a typical proxy idle timeout.
   server.keepAliveTimeout = 65_000;

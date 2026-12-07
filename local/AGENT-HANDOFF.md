@@ -4,53 +4,45 @@ Short current-state brief for the next agent. No secrets.
 
 ## Status
 
-In progress — custom remark re-add after delete fixed locally; not committed/deployed
+Idle — HTML mail templates + activity notify; still not committed/deployed
 
 ## Last updated
 
-2026-12-03
+2026-12-07
 
 ## Where we left off
 
-User could not add custom remark **Re-test** on iscope. Prod error: `duplicate key … custom_task_remarks_code_unique` for `c_re_test` — remark was soft-deleted earlier but code stayed unique. Fix: `TaskRemarkService.create` restores soft-deleted same code; live duplicate → ConflictError. Test added. Local only — needs commit/push + iscope build/restart.
+Resend sends HTML templates for password reset and project invites. Every activity log entry also e-mails other project members (actor excluded), after commit. From address: `Scope Checklist <noreply@iscope.com>`. Activity fan-out is off under `NODE_ENV=test` (`MAIL_ACTIVITY_NOTIFICATIONS`).
 
 ## Do next / Continue from here
 
-- Commit/push when asked, then iscope: `git pull` + `npm run build` + `pm2 restart` (`PM2_HOME=/root/.pm2`, pm2 at laradock nvm path).
-- Do not `db:fresh`.
+- Verify `noreply@iscope.com` (or domain) in Resend; put key + `MAIL_FROM` on iscope `api.env`.
+- Ship when asked: commit/push (no secrets), migrate, build, pm2 restart.
+- Do not `db:fresh`. Rotate Resend key if it was pasted in chat.
 
 ## Blockers / errors
 
-_None locally._ Prod still broken until deploy.
+_None._
 
 ## Last issue fixed
 
-Re-adding deleted custom remark “Re-test” collided on soft-deleted `c_re_test` — restore path added.
+Invite / forgot-password HTML templates + activity notification e-mails via Resend noreply.
 
 ## Key context
 
 | Item | Value |
 |------|--------|
-| Stack | React 19 + Vite web, Express 5 API, npm workspaces |
-| Auth | `AUTH_PROVIDER=session` (Clerk opt-in only) |
-| Dev | `npm run dev` → API `:4000/api`, web `:5173` |
-| Prod | iscope.poolreno.com + PostgreSQL |
-| Public IDs | `uuid` only |
-
-### Local seed logins (password for all)
-
-| Name | Email | Role |
-|------|-------|------|
-| Maya Santos | `maya@infosoft.ph` | admin |
-| Daniel Reyes | `daniel@infosoft.ph` | user |
-| Priya Nair | `priya@infosoft.ph` | user |
-| Jonas Lim | `jonas@infosoft.ph` | viewer on portal |
+| Templates | `apps/api/src/domain/mail/templates.ts` |
+| Activity mail | `ActivityMailNotifier` + `runAfterCommit` |
+| From | `MAIL_FROM=Scope Checklist <noreply@iscope.com>` |
+| Toggle | `MAIL_ACTIVITY_NOTIFICATIONS` |
 
 ## Session scratch
 
-- Soft-deleted remark codes still unique; create must restore or uniquify against all rows.
+_None._
 
 ## Recent handoff history
 
-- 2026-12-03: Fix re-add custom remark after soft-delete (`c_re_test`).
-- 2026-12-02: Deployed CSV import + Backend/Frontend + remarks to iscope.
+- 2026-12-07: HTML mail templates + activity notifications.
+- 2026-12-07: Resend outbound mail.
+- 2026-12-07: Module Page reuse across tasks in a project.

@@ -38,6 +38,10 @@ export interface User {
   email: string;
   role: SystemRole;
   avatarUrl: string | null;
+  /** Client org details — required before a signed-in member ticks Client. */
+  agency: string | null;
+  office: string | null;
+  specialDesignation: string | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
@@ -57,13 +61,32 @@ export function isGuestUser(user: UserSummary | null | undefined): boolean {
   return user?.uuid === PUBLIC_GUEST_USER_UUID;
 }
 
+/** Stored in `users.avatar_url` when the user picks a Multiavatar (not a photo URL). */
+export const MULTIAVATAR_URL_PREFIX = "multiavatar:";
+export const MULTIAVATAR_SEED_MAX_LENGTH = 100;
+
+export function isMultiavatarAvatarUrl(value: string | null | undefined): boolean {
+  if (!value?.startsWith(MULTIAVATAR_URL_PREFIX)) return false;
+  const seed = value.slice(MULTIAVATAR_URL_PREFIX.length).trim();
+  return seed.length >= 1 && seed.length <= MULTIAVATAR_SEED_MAX_LENGTH;
+}
+
+export function encodeMultiavatarAvatarUrl(seed: string): string {
+  return `${MULTIAVATAR_URL_PREFIX}${seed.trim()}`;
+}
+
+export function decodeMultiavatarSeed(avatarUrl: string | null | undefined): string | null {
+  if (!isMultiavatarAvatarUrl(avatarUrl)) return null;
+  return avatarUrl!.slice(MULTIAVATAR_URL_PREFIX.length).trim();
+}
+
 // ---------------------------------------------------------------------------
 // Projects & membership
 // ---------------------------------------------------------------------------
 
 export type ProjectStatus = "active" | "completed" | "archived";
 
-export type ProjectMemberRole = "owner" | "editor" | "viewer";
+export type ProjectMemberRole = "owner" | "editor" | "client" | "viewer";
 
 export interface ProjectMember {
   uuid: Uuid;
@@ -106,6 +129,8 @@ export interface Project {
   deadline: IsoDate | null;
   stats: ProjectStats;
   members: ProjectMember[];
+  /** Last member who changed project content (checklist or details). */
+  updatedBy: UserSummary | null;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
@@ -142,10 +167,19 @@ export interface PublicShareSnapshot {
   tasks: Task[];
 }
 
+export const GUEST_NAME_MAX_LENGTH = 80;
+export const GUEST_ORG_FIELD_MAX_LENGTH = 160;
+
 export interface PublicClientCheckInput {
   clientChecked: boolean;
   /** Required when ticking; ignored when clearing. */
   guestName?: string;
+  /** Required when ticking; ignored when clearing. */
+  agency?: string;
+  /** Required when ticking; ignored when clearing. */
+  office?: string;
+  /** Required when ticking; ignored when clearing. */
+  specialDesignation?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -428,10 +462,19 @@ export interface UpdateCustomTaskRemarkInput {
 /** Which party ticked the "Checked by" box. */
 export type TaskCheckSide = "developer" | "client";
 
+/** Org details captured with a Client tick (public guest or signed-in member profile). */
+export interface GuestClientInfo {
+  agency: string | null;
+  office: string | null;
+  specialDesignation: string | null;
+}
+
 /** A recorded tick: who checked and when. Null when unchecked. */
 export interface TaskCheck {
   checkedBy: UserSummary;
   checkedAt: IsoDateTime;
+  /** Agency / office / designation from the guest form or the member's profile. */
+  guest?: GuestClientInfo | null;
 }
 
 /**
@@ -469,6 +512,17 @@ export interface TaskTrackSide {
   status: TrackSideStatus | null;
 }
 
+/** Free-form Module Page labels shown under the Dev / Client checks. */
+export const TASK_TAG_MAX_LENGTH = 40;
+export const TASK_TAGS_MAX_COUNT = 8;
+export const TASK_TAG_DEFAULT_COLOR: PhaseColorPreset = "indigo";
+
+/** One Module Page entry: display name + colour (phase preset or `#rrggbb`). */
+export interface TaskModulePage {
+  label: string;
+  color: string;
+}
+
 export interface Task {
   uuid: Uuid;
   projectUuid: Uuid;
@@ -486,12 +540,68 @@ export interface Task {
   backend: TaskTrackSide;
   /** Internal Frontend track — members only; nulls on public share. */
   frontend: TaskTrackSide;
+  /** Last member who edited this task (null for guest-only Client ticks). */
+  updatedBy: UserSummary | null;
+  /** Image / video files shown under the description. */
+  attachments: TaskAttachment[];
+  /** Module Page labels under the Dev/Client checks. */
+  tags: TaskModulePage[];
   /** Zero-based ordering inside the section. */
   position: number;
   commentCount: number;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
+
+export type TaskAttachmentKind = "image" | "video";
+
+/** One image or video file attached to a task. */
+export interface TaskAttachment {
+  uuid: Uuid;
+  taskUuid: Uuid;
+  kind: TaskAttachmentKind;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  /** Authenticated API path that streams the bytes (`/attachments/:uuid/content`). */
+  url: string;
+  uploadedBy: UserSummary;
+  createdAt: IsoDateTime;
+}
+
+/** Start a chunked upload for a large image/video. */
+export interface InitiateTaskUploadInput {
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  /** Preferred chunk size in bytes; the server may clamp it. */
+  chunkSize?: number;
+}
+
+export interface TaskUploadSession {
+  uuid: Uuid;
+  taskUuid: Uuid;
+  fileName: string;
+  contentType: string;
+  kind: TaskAttachmentKind;
+  sizeBytes: number;
+  chunkSize: number;
+  chunkCount: number;
+  /** Zero-based indexes still missing. */
+  missingChunks: number[];
+  expiresAt: IsoDateTime;
+}
+
+/** Limits enforced by the API (and mirrored in the web uploader). */
+export const TASK_MEDIA_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+export const TASK_MEDIA_VIDEO_MAX_BYTES = 1024 * 1024 * 1024;
+export const TASK_MEDIA_MAX_PER_TASK = 12;
+export const TASK_MEDIA_DEFAULT_CHUNK_BYTES = 5 * 1024 * 1024;
+export const TASK_MEDIA_MIN_CHUNK_BYTES = 256 * 1024;
+export const TASK_MEDIA_MAX_CHUNK_BYTES = 8 * 1024 * 1024;
+
+export const TASK_MEDIA_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+export const TASK_MEDIA_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"] as const;
 
 export interface TaskComment {
   uuid: Uuid;
@@ -533,6 +643,10 @@ export type ActivityAction =
   | "task.status_changed"
   | "task.deleted"
   | "task.assigned"
+  /** meta: { kind: TaskAttachmentKind, taskUuid? } */
+  | "task.attachment_added"
+  /** meta: { kind: TaskAttachmentKind, taskUuid? } */
+  | "task.attachment_deleted"
   | "comment.added"
   /** meta: { role } */
   | "member.invited"
@@ -686,10 +800,14 @@ export interface AdminUserQuery {
   perPage?: number;
 }
 
-/** Name, e-mail and system role; each field optional. */
+/** Name, e-mail, Client org details and system role; each field optional. */
 export interface AdminUpdateUserInput {
   name?: string;
   email?: string;
+  /** Empty string or null clears. */
+  agency?: string | null;
+  office?: string | null;
+  specialDesignation?: string | null;
   role?: SystemRole;
 }
 
@@ -980,6 +1098,15 @@ export interface LoginInput {
 export interface UpdateProfileInput {
   name?: string;
   email?: string;
+  /**
+   * Profile picture. `null` clears a custom Multiavatar (fall back to uuid seed).
+   * Multiavatar picks are stored as `multiavatar:<seed>`.
+   */
+  avatarUrl?: string | null;
+  /** Empty string clears. Used when ticking Client on a checklist. */
+  agency?: string | null;
+  office?: string | null;
+  specialDesignation?: string | null;
 }
 
 export interface ChangePasswordInput {
@@ -1058,6 +1185,8 @@ export interface CreateTaskInput {
   frontendAssigned?: string | null;
   frontendAssigneeUuid?: Uuid | null;
   frontendStatus?: TrackSideStatus | null;
+  /** Replace Module Page entries (label + colour). */
+  tags?: TaskModulePage[];
 }
 
 export type UpdateTaskInput = Partial<Omit<CreateTaskInput, "sectionUuid">> & {

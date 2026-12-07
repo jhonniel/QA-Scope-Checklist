@@ -11,7 +11,8 @@ import { FormAlert } from "@/modules/auth/AuthLayout";
 import { useFormSubmit } from "@/modules/auth/useFormSubmit";
 import { useAppStore } from "@/store/useAppStore";
 
-const roleLabel: Record<ProjectMemberRole, string> = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
+const roleLabel: Record<ProjectMemberRole, string> = { owner: "Owner", editor: "Editor", client: "Client", viewer: "Viewer" };
+const inviteRoles: Exclude<ProjectMemberRole, "owner">[] = ["editor", "client", "viewer"];
 
 type Confirm = { kind: "remove"; member: ProjectMember } | { kind: "transfer"; member: ProjectMember } | { kind: "leave" } | { kind: "revoke"; invitation: ProjectInvitation };
 
@@ -145,9 +146,12 @@ export function ManageMembersSheet({ project, open, onClose }: { project: Projec
                 disabled={submitting}
               />
               <div className="flex gap-2">
-                <Select value={role} onChange={(e) => setRole(e.target.value as "editor" | "viewer")} aria-label="Role" wrapperClassName="w-28" disabled={submitting}>
-                  <option value="editor">Editor</option>
-                  <option value="viewer">Viewer</option>
+                <Select value={role} onChange={(e) => setRole(e.target.value as Exclude<ProjectMemberRole, "owner">)} aria-label="Role" wrapperClassName="w-28" disabled={submitting}>
+                  {inviteRoles.map((r) => (
+                    <option key={r} value={r}>
+                      {roleLabel[r]}
+                    </option>
+                  ))}
                 </Select>
                 <Button type="submit" variant="primary" leadingIcon={<Mail className="size-4" aria-hidden />} loading={submitting}>
                   Invite
@@ -155,7 +159,7 @@ export function ManageMembersSheet({ project, open, onClose }: { project: Projec
               </div>
             </div>
             {error && !emailError && <FormAlert className="mt-2">{error}</FormAlert>}
-            <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">They receive a link by e-mail; people without an account register with that address first and wait for an administrator to approve them before they can sign in. Editors can change tasks, viewers can read and comment.</p>
+            <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">They receive a link by e-mail; people without an account register with that address first and wait for an administrator to approve them before they can sign in. Editors and clients can change tasks and status; viewers can read and comment. Clients cannot manage sharing or members.</p>
           </form>
         )}
 
@@ -178,9 +182,12 @@ export function ManageMembersSheet({ project, open, onClose }: { project: Projec
                 </div>
                 {manageable ? (
                   <div className="flex items-center gap-1.5">
-                    <Select value={m.role} onChange={(e) => changeRole(m, e.target.value as "editor" | "viewer")} aria-label={`Role of ${m.user.name}`} wrapperClassName="w-26" className="h-8 text-xs" disabled={busy}>
-                      <option value="editor">Editor</option>
-                      <option value="viewer">Viewer</option>
+                    <Select value={m.role} onChange={(e) => changeRole(m, e.target.value as Exclude<ProjectMemberRole, "owner">)} aria-label={`Role of ${m.user.name}`} wrapperClassName="w-28" className="h-8 text-xs" disabled={busy}>
+                      {inviteRoles.map((r) => (
+                        <option key={r} value={r}>
+                          {roleLabel[r]}
+                        </option>
+                      ))}
                     </Select>
                     <MemberMenu member={m} disabled={busy} onTransfer={() => setConfirm({ kind: "transfer", member: m })} onRemove={() => setConfirm({ kind: "remove", member: m })} />
                   </div>

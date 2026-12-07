@@ -3,6 +3,7 @@ import type { Database, Queryable } from "../../db/database.ts";
 import { ConflictError, DomainError, ForbiddenError, NotFoundError, ValidationError } from "../errors.ts";
 import { toInvitation, type Actor, type InvitationRow, type MemberRow, type ProjectRow } from "../models.ts";
 import { repositories, type Repositories } from "../repositories/index.ts";
+import { projectInviteMail } from "../mail/templates.ts";
 import type { MailService } from "./MailService.ts";
 import { generateToken, hashToken } from "./password.ts";
 import { assertCanManage, type ProjectService } from "./ProjectService.ts";
@@ -56,7 +57,7 @@ export class MembershipService {
       return { invitation, project, token };
     });
     // Mail goes out after the transaction committed so a delivery failure never rolls back the invitation.
-    await this.sendInvitationMail(project, email, token, actor);
+    await this.sendInvitationMail(project, email, token, actor, invitation.role);
     return toInvitation(invitation);
   }
 
@@ -202,7 +203,8 @@ export class MembershipService {
     if (!project) throw new NotFoundError("Project");
     const existing = await repos.projects.memberRole(project.id, actor.id);
     if (!existing) {
-      await repos.projects.addMember(project.id, actor.id, invitation.role === "editor" ? "editor" : "viewer");
+      const joinRole = invitation.role === "editor" || invitation.role === "client" ? invitation.role : "viewer";
+      await repos.projects.addMember(project.id, actor.id, joinRole);
     }
     await repos.invitations.setStatus(invitation.id, "accepted");
     const user = await repos.users.findById(actor.id);
@@ -210,13 +212,22 @@ export class MembershipService {
     return (await this.projects.hydrate([project], tx))[0];
   }
 
-  private async sendInvitationMail(project: ProjectRow, email: string, token: string, actor: Actor): Promise<void> {
+  private async sendInvitationMail(project: ProjectRow, email: string, token: string, actor: Actor, role: string): Promise<void> {
     const inviter = await repositories(this.db).users.findById(actor.id);
     const link = `${this.options.appUrl.replace(/\/$/, "")}/invitations/${token}`;
+    const roleLabel = role === "editor" ? "Editor" : role === "client" ? "Client" : role === "viewer" ? "Viewer" : role;
+    const rendered = projectInviteMail({
+      inviteeEmail: email,
+      inviterName: inviter?.name?.trim() || "Someone",
+      projectName: project.name,
+      role: roleLabel,
+      link,
+    });
     await this.options.mail.send({
       to: email,
-      subject: `${inviter?.name ?? "Someone"} invited you to “${project.name}” on Scope Checklist`,
-      text: `${inviter?.name ?? "Someone"} invited you to collaborate on the project “${project.name}”.\n\nOpen the link below to accept. If you do not have an account yet, register with this e-mail address first — an administrator must approve new accounts before you can sign in.\n\n${link}\n\nIf you were not expecting this, you can ignore this message.`,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
     });
   }
 }

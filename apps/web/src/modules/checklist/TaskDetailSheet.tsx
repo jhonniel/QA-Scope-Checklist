@@ -1,13 +1,23 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Trash2 } from "lucide-react";
 import type { Task, TaskCheckSide, TaskPriority, TrackSideStatus } from "@scope/contracts";
+import { routes } from "@/app/routes";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatRelative } from "@/lib/date";
+import { fadeVariants, slideVariants } from "@/lib/motion";
 import { canEditProject } from "@/lib/permissions";
 import { CHECK_SIDE_LABEL, isResolved } from "@/lib/taskStatus";
 import { BottomSheet, Button, Checkbox, ConfirmDialog, Input, MemberAvatar, Select, Skeleton, Textarea } from "@/design-system";
+import { FormAlert } from "@/modules/auth/AuthLayout";
+import { ApiError } from "@/services/api";
 import { useAppStore } from "@/store/useAppStore";
+import { TaskActivityLogButton, TaskActivityLogView } from "./TaskActivityLog";
+import { TaskAttachments } from "./TaskAttachments";
+import { TaskDescriptionField } from "./TaskDescriptionField";
 import { TaskStatusBadge } from "./TaskStatusBadge";
+import { collectProjectModulePages, TaskTagsEditor } from "./TaskTags";
 import { TrackStatusSelect } from "./TrackStatusSelect";
 import { useTaskRemarks } from "./useTaskRemarks";
 import { useTaskSheet } from "./useTaskSheet";
@@ -42,7 +52,9 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   const currentUser = useAppStore((s) => s.currentUser);
   const canEdit = canEditProject(project, currentUser);
   const sections = useAppStore((s) => s.sectionsByProject[task.projectUuid]);
+  const projectTasks = useAppStore((s) => s.tasksByProject[task.projectUuid] ?? []);
   const comments = useAppStore((s) => s.commentsByTask[task.uuid]);
+  const projectModulePages = useMemo(() => collectProjectModulePages(projectTasks), [projectTasks]);
   const toggleCheck = useAppStore((s) => s.toggleCheck);
   const setTaskStatus = useAppStore((s) => s.setTaskStatus);
   const updateTask = useAppStore((s) => s.updateTask);
@@ -51,17 +63,47 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   const addComment = useAppStore((s) => s.addComment);
   const { remarks } = useTaskRemarks();
 
+  const [checkError, setCheckError] = useState<string | null>(null);
   const [title, setTitle] = useState(task.title);
+
+  const onToggleCheck = async (side: TaskCheckSide) => {
+    setCheckError(null);
+    try {
+      await toggleCheck(task.uuid, side);
+    } catch (err) {
+      const detail = ApiError.is(err) && err.fields[0] ? err.fields[0].message : ApiError.message(err);
+      setCheckError(detail);
+    }
+  };
   const [description, setDescription] = useState(task.description ?? "");
   const [comment, setComment] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+  const [activityDirection, setActivityDirection] = useState(1);
+  const reduceMotion = useReducedMotion();
+  const viewMotion = reduceMotion ? fadeVariants : slideVariants;
 
   useEffect(() => {
     void loadComments(task.uuid);
   }, [task.uuid, loadComments]);
 
+  useEffect(() => {
+    setShowActivity(false);
+    setActivityDirection(1);
+  }, [task.uuid]);
+
   const section = sections?.find((s) => s.uuid === task.sectionUuid);
+
+  const openActivity = () => {
+    setActivityDirection(1);
+    setShowActivity(true);
+  };
+
+  const closeActivity = () => {
+    setActivityDirection(-1);
+    setShowActivity(false);
+  };
 
   const commitTitle = () => {
     const next = title.trim();
@@ -72,8 +114,8 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
     if (next !== task.title) void updateTask(task.uuid, { title: next });
   };
 
-  const commitDescription = () => {
-    const next = description.trim();
+  const commitDescription = (nextValue?: string) => {
+    const next = (nextValue ?? description).trim();
     if (next !== (task.description ?? "")) void updateTask(task.uuid, { description: next || null });
   };
 
@@ -91,16 +133,42 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   };
 
   return (
-    <div className="flex flex-col gap-6 pt-1 lg:pt-0">
-      {/* Context + close */}
-      <div className="flex items-center justify-between gap-3">
-        <p className="truncate text-xs text-ink-muted">
+    <div className="relative overflow-hidden">
+      <AnimatePresence mode="wait" initial={false} custom={activityDirection}>
+        {showActivity ? (
+          <motion.div
+            key="activity"
+            custom={activityDirection}
+            variants={viewMotion}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="will-change-transform"
+          >
+            <TaskActivityLogView taskUuid={task.uuid} onBack={closeActivity} onClose={onClose} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="editor"
+            custom={activityDirection}
+            variants={viewMotion}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="flex flex-col gap-6 pt-1 will-change-transform lg:pt-0"
+          >
+      {/* Top bar: breadcrumb · Activity log · Done */}
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1 truncate text-xs text-ink-muted">
           {project?.name ?? "Project"}
           {section && <span className="text-ink-faint"> / {section.title}</span>}
         </p>
-        <button type="button" onClick={onClose} className="text-xs font-medium text-ink-muted hover:text-ink">
-          Done
-        </button>
+        <div className="flex shrink-0 items-center gap-3">
+          <TaskActivityLogButton onOpen={openActivity} />
+          <button type="button" onClick={onClose} className="text-xs font-medium text-ink-muted hover:text-ink">
+            Done
+          </button>
+        </div>
       </div>
 
       {/* Title */}
@@ -168,13 +236,20 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
             const check = side === "developer" ? task.developerCheck : task.clientCheck;
             return (
               <li key={side} className="flex items-center gap-3 px-3 py-2.5">
-                <Checkbox checked={check !== null} onChange={() => void toggleCheck(task.uuid, side)} disabled={!canEdit} label={check ? `Clear ${CHECK_SIDE_LABEL[side]} check` : `Mark checked by ${CHECK_SIDE_LABEL[side]}`} />
+                <Checkbox checked={check !== null} onChange={() => void onToggleCheck(side)} disabled={!canEdit} label={check ? `Clear ${CHECK_SIDE_LABEL[side]} check` : `Mark checked by ${CHECK_SIDE_LABEL[side]}`} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-ink">{CHECK_SIDE_LABEL[side]}</p>
                   {check ? (
-                    <p className="mt-0.5 truncate text-xs text-ink-muted">
-                      {check.checkedBy.name} · <time dateTime={check.checkedAt}>{formatDateTime(check.checkedAt)}</time>
-                    </p>
+                    <div className="mt-0.5 text-xs text-ink-muted">
+                      <p className="truncate">
+                        {check.checkedBy.name} · <time dateTime={check.checkedAt}>{formatDateTime(check.checkedAt)}</time>
+                      </p>
+                      {check.guest && (check.guest.agency || check.guest.office || check.guest.specialDesignation) && (
+                        <p className="mt-0.5 truncate text-ink-faint">
+                          {[check.guest.agency, check.guest.office, check.guest.specialDesignation].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                    </div>
                   ) : (
                     <p className="mt-0.5 text-xs text-ink-faint">Not yet checked</p>
                   )}
@@ -184,17 +259,33 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
             );
           })}
         </ul>
+        {checkError ? (
+          <div className="border-t border-line px-3 py-2">
+            <FormAlert>
+              {checkError}{" "}
+              <Link to={routes.profile()} className="font-medium underline underline-offset-2">
+                Open Profile
+              </Link>
+            </FormAlert>
+          </div>
+        ) : null}
       </section>
 
-      <Textarea
-        label="Description"
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-        onBlur={commitDescription}
-        placeholder={canEdit ? "Add details, acceptance criteria, or links" : "No description"}
-        readOnly={!canEdit}
-        className="min-h-20"
+      <TaskTagsEditor
+        tags={task.tags ?? []}
+        projectTags={projectModulePages}
+        disabled={!canEdit}
+        onChange={(tags) => void updateTask(task.uuid, { tags })}
       />
+
+      <TaskDescriptionField
+        value={description}
+        onChange={setDescription}
+        onCommit={commitDescription}
+        readOnly={!canEdit}
+      />
+
+      <TaskAttachments task={task} canEdit={canEdit} />
 
       {/* Fields */}
       <div className="grid grid-cols-2 gap-3">
@@ -279,7 +370,17 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
         )}
         <div className="flex-1" />
         <p className="text-xs text-ink-faint">
-          Updated <time dateTime={task.updatedAt}>{formatRelative(task.updatedAt)}</time>
+          {task.updatedBy ? (
+            <>
+              Last edited by <span className="font-medium text-ink-muted">{task.updatedBy.name}</span>
+              {" · "}
+              <time dateTime={task.updatedAt}>{formatRelative(task.updatedAt)}</time>
+            </>
+          ) : (
+            <>
+              Updated <time dateTime={task.updatedAt}>{formatRelative(task.updatedAt)}</time>
+            </>
+          )}
         </p>
       </div>
 
@@ -299,6 +400,9 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
         confirmLabel="Delete task"
         destructive
       />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

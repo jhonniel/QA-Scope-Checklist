@@ -50,7 +50,7 @@ export class InvitationRepository {
     return this.db.queryOne<InvitationRow>(`${SELECT} WHERE i.project_id = ? AND i.email = ? AND i.status = 'pending'`, [projectId, email.trim().toLowerCase()]);
   }
 
-  async create(input: { projectId: number; email: string; role: "editor" | "viewer"; invitedBy: number; tokenHash: string; uuid?: string; createdAt?: string }): Promise<InvitationRow> {
+  async create(input: { projectId: number; email: string; role: "editor" | "client" | "viewer"; invitedBy: number; tokenHash: string; uuid?: string; createdAt?: string }): Promise<InvitationRow> {
     const result = await this.db.execute(
       "INSERT INTO project_invitations (uuid, project_id, email, role, status, invited_by, token_hash, created_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)",
       [input.uuid ?? randomUUID(), input.projectId, input.email.trim().toLowerCase(), input.role, input.invitedBy, input.tokenHash, input.createdAt ?? nowSql()],

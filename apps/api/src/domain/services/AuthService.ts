@@ -4,6 +4,7 @@ import { signInBlockError, signInBlockReason } from "../accountAccess.ts";
 import { ConflictError, DomainError, TooManyRequestsError, UnauthorizedError, ValidationError } from "../errors.ts";
 import { toUser, type Actor, type UserRow } from "../models.ts";
 import { repositories } from "../repositories/index.ts";
+import { passwordResetMail } from "../mail/templates.ts";
 import type { MailService } from "./MailService.ts";
 import { generateToken, hashPassword, hashToken, verifyPassword } from "./password.ts";
 
@@ -133,7 +134,17 @@ export class AuthService {
     return toUser(row);
   }
 
-  async updateProfile(actor: Actor, patch: { name?: string; email?: string }): Promise<User> {
+  async updateProfile(
+    actor: Actor,
+    patch: {
+      name?: string;
+      email?: string;
+      avatarUrl?: string | null;
+      agency?: string | null;
+      office?: string | null;
+      specialDesignation?: string | null;
+    },
+  ): Promise<User> {
     const repos = repositories(this.db);
     if (patch.email) {
       const existing = await repos.users.findByEmail(patch.email);
@@ -176,10 +187,12 @@ export class AuthService {
     await repos.passwordResets.create(user.id, hashToken(token), new Date(Date.now() + this.options.resetTtlMs));
     const link = `${this.options.appUrl.replace(/\/$/, "")}/reset-password?token=${token}`;
     const minutes = Math.round(this.options.resetTtlMs / 60_000);
+    const rendered = passwordResetMail({ name: user.name, link, expiresMinutes: minutes });
     await this.options.mail.send({
       to: user.email,
-      subject: "Reset your Scope Checklist password",
-      text: `Hi ${user.name},\n\nUse the link below to choose a new password. It expires in ${minutes} minutes.\n\n${link}\n\nIf you did not request this, you can ignore this message.`,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
     });
   }
 

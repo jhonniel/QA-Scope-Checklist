@@ -117,6 +117,8 @@ interface AppState {
   deletePhase(phaseUuid: Uuid): Promise<void>;
   reorderPhases(projectUuid: Uuid, orderedPhaseUuids: Uuid[]): Promise<void>;
   addComment(taskUuid: Uuid, body: string): Promise<void>;
+  uploadTaskAttachment(taskUuid: Uuid, file: File, onProgress?: (ratio: number) => void): Promise<void>;
+  deleteTaskAttachment(taskUuid: Uuid, attachmentUuid: Uuid): Promise<void>;
   addSectionReference(sectionUuid: Uuid, input: CreateSectionReferenceInput): Promise<void>;
   deleteSectionReference(sectionUuid: Uuid, referenceUuid: Uuid): Promise<void>;
   /** Re-read the project's sections when a task change moved one across the 100% line (picks up the server's `completedAt` stamp). */
@@ -318,8 +320,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   async loadProject(projectUuid) {
-    const current = get().projectLoadState[projectUuid];
-    if (current === "loading" || current === "ready") return;
+    // Only skip when already ready. Do not bail on "loading" — HMR / remounts
+    // can leave that flag set with no in-flight request, which froze the task list.
+    if (get().projectLoadState[projectUuid] === "ready") return;
     set((s) => ({ projectLoadState: { ...s.projectLoadState, [projectUuid]: "loading" } }));
     try {
       const [sections, tasks, phases] = await Promise.all([api.listSections(projectUuid), api.listTasks(projectUuid), api.listPhases(projectUuid)]);
@@ -443,8 +446,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const saved = await api.updateTask(taskUuid, side === "developer" ? { developerChecked: next !== null } : { clientChecked: next !== null });
       set((s) => patchTask(s, taskUuid, saved));
       void get().refreshActivity();
-    } catch {
+    } catch (err) {
       set((s) => patchTask(s, taskUuid, { [field]: previous }));
+      throw err;
     }
   },
 
@@ -634,6 +638,28 @@ export const useAppStore = create<AppState>()((set, get) => ({
         ...patchTask(s, taskUuid, { commentCount: (current?.commentCount ?? 0) + 1 }),
       };
     });
+  },
+
+  async uploadTaskAttachment(taskUuid, file, onProgress) {
+    const attachment = await api.uploadTaskAttachment(taskUuid, file, onProgress);
+    set((s) => {
+      const projectUuid = findProjectUuidOfTask(s, taskUuid);
+      const current = projectUuid ? s.tasksByProject[projectUuid]?.find((t) => t.uuid === taskUuid) : undefined;
+      const attachments = [...(current?.attachments ?? []), attachment];
+      return patchTask(s, taskUuid, { attachments });
+    });
+    void get().refreshActivity();
+  },
+
+  async deleteTaskAttachment(taskUuid, attachmentUuid) {
+    await api.deleteTaskAttachment(taskUuid, attachmentUuid);
+    set((s) => {
+      const projectUuid = findProjectUuidOfTask(s, taskUuid);
+      const current = projectUuid ? s.tasksByProject[projectUuid]?.find((t) => t.uuid === taskUuid) : undefined;
+      const attachments = (current?.attachments ?? []).filter((a) => a.uuid !== attachmentUuid);
+      return patchTask(s, taskUuid, { attachments });
+    });
+    void get().refreshActivity();
   },
 
   async addSectionReference(sectionUuid, input) {
