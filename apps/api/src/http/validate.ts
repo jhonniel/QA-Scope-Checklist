@@ -6,6 +6,7 @@ import {
   normalizeHttpUrl,
   normalizePhaseColor,
   SECTION_KINDS,
+  SYSTEM_ROLES,
   SECTION_LINK_TITLE_MAX_LENGTH,
   SECTION_NOTE_MAX_LENGTH,
   SECTION_REFERENCE_KINDS,
@@ -423,7 +424,7 @@ export const pageQuerySchema = z.object(pageParams);
 
 export const adminUserQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  role: z.enum(["all", "admin", "user"]).optional(),
+  role: z.enum(literals(["all", ...SYSTEM_ROLES] as const)).optional(),
   status: z.enum(["all", "active", "pending", "disabled"]).optional(),
   ...pageParams,
 });
@@ -435,7 +436,7 @@ export const adminUpdateUserSchema = z
     agency: optionalOrgField,
     office: optionalOrgField,
     specialDesignation: optionalOrgField,
-    role: z.enum(["admin", "user"]).optional(),
+    role: z.enum(literals(SYSTEM_ROLES)).optional(),
   })
   .strict()
   .refine(
@@ -480,6 +481,12 @@ export const clientErrorReportSchema = z
 
 // ---- export ---------------------------------------------------------------
 
+const chartColorHex = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, { error: "Use a colour like #5b5b64." })
+  .transform((value) => value.toLowerCase());
+
 export const createExportSchema = z
   .object({
     sectionUuids: z.array(uuid).min(1, { error: "Select at least one scope or revision to include." }).max(500).optional(),
@@ -488,6 +495,10 @@ export const createExportSchema = z
     /** Accepted for backward compatibility with older clients; the document no longer has a signature area. */
     includeSignature: z.boolean().optional(),
     includeChart: z.boolean().optional(),
+    chartColors: z
+      .record(z.string().trim().min(1).max(40), chartColorHex)
+      .refine((value) => Object.keys(value).length <= 50, { error: "Too many chart colours." })
+      .optional(),
     templateUuid: uuid.optional(),
     timeZone: z.string().trim().min(1).max(64).optional(),
   })

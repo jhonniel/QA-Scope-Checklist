@@ -20,13 +20,14 @@ export class ActivityService {
     private readonly projects: ProjectService,
   ) {}
 
-  /** Feed for one project the actor owns, or for every project they own. */
+  /** Feed for one project the actor may read, or for every project in their scope. Admins see every live project. */
   async list(actor: Actor, projectUuid: string | undefined, limit = 100): Promise<ActivityLog[]> {
     const repos = repositories(this.db);
     if (projectUuid) {
-      const { project } = await this.requireOwner(actor, projectUuid);
+      const { project } = await this.requireReader(actor, projectUuid);
       return (await repos.activity.list([project.id], limit)).map(toActivity);
     }
+    if (actor.role === "admin") return (await repos.activity.list(null, limit)).map(toActivity);
     const owned = await repos.projects.listOwned(actor.id);
     return (await repos.activity.list(owned.map((p) => p.id), limit)).map(toActivity);
   }
@@ -38,10 +39,12 @@ export class ActivityService {
     const perPage = Math.max(1, Math.min(100, query.perPage ?? 25));
     const actions = query.type && query.type !== "all" ? ACTIVITY_TYPE_ACTIONS[query.type] : undefined;
 
-    let scope: number[];
+    let scope: number[] | null;
     if (query.project) {
-      const { project } = await this.requireOwner(actor, query.project);
+      const { project } = await this.requireReader(actor, query.project);
       scope = [project.id];
+    } else if (actor.role === "admin") {
+      scope = null;
     } else {
       scope = (await repos.projects.listOwned(actor.id)).map((p) => p.id);
     }
@@ -65,12 +68,12 @@ export class ActivityService {
   }
 
   /**
-   * Members can work on a project; only the recorded owner may read its log.
+   * Members can work on a project; the owner and administrators may read its log.
    * Non-members still get a 404 so we do not confirm the project exists.
    */
-  private async requireOwner(actor: Actor, projectUuid: string) {
+  private async requireReader(actor: Actor, projectUuid: string) {
     const { project } = await this.projects.requireViewable(actor, projectUuid);
-    if (project.owner_id !== actor.id) throw new ForbiddenError("Only the project owner can view the activity log.");
+    if (actor.role !== "admin" && project.owner_id !== actor.id) throw new ForbiddenError("Only the project owner can view the activity log.");
     return { project };
   }
 }

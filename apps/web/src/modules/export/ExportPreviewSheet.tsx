@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Download, FileText } from "lucide-react";
-import { groupSectionsByPhase, revisionAsOf, type ChecklistSection, type Phase, type Project, type Task, type TaskCheck } from "@scope/contracts";
+import { groupSectionsByPhase, revisionAsOf, TASK_STATUSES, type ChecklistSection, type Phase, type Project, type Task, type TaskCheck } from "@scope/contracts";
 import { formatDateTime, formatShortDate, formatTime } from "@/lib/date";
 import { downloadBlob } from "@/lib/download";
+import { remarkMeta } from "@/lib/taskStatus";
 import { BottomSheet, Button, Checkbox, Select } from "@/design-system";
 import { RevisionBadge, revisionLabel } from "@/modules/checklist/RevisionBadge";
 import { TaskStatusBadge } from "@/modules/checklist/TaskStatusBadge";
+import { useTaskRemarks } from "@/modules/checklist/useTaskRemarks";
 import { FormAlert } from "@/modules/auth/AuthLayout";
 import { useFormSubmit } from "@/modules/auth/useFormSubmit";
 import { selectPhasesOrEmpty, useAppStore } from "@/store/useAppStore";
@@ -186,6 +188,7 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
   const [includeDescriptions, setIncludeDescriptions] = useState(true);
   const [includeCheckDetails, setIncludeCheckDetails] = useState(true);
   const [includeChart, setIncludeChart] = useState(true);
+  const [chartColors, setChartColors] = useState<Record<string, string>>({});
   const [templateUuid, setTemplateUuid] = useState<string | null>(null);
   const [downloaded, setDownloaded] = useState<string | null>(null);
 
@@ -193,6 +196,7 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
   const loadExportTemplates = useAppStore((s) => s.loadExportTemplates);
   const exportProject = useAppStore((s) => s.exportProject);
   const phases = useAppStore(selectPhasesOrEmpty(project.uuid));
+  const { remarks } = useTaskRemarks();
   const { submitting, error, fieldErrors, run } = useFormSubmit();
 
   useEffect(() => {
@@ -210,8 +214,16 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
     const uuids = new Set(list.map((s) => s.uuid));
     return chosenTasks.filter((t) => uuids.has(t.sectionUuid));
   };
+  const chartStatuses = useMemo(() => statusesInUse(chosenTasks), [chosenTasks]);
+  const resolvedChartColors = useMemo(() => {
+    const next: Record<string, string> = {};
+    for (const status of chartStatuses) {
+      next[status] = chartColors[status] ?? remarkMeta(status, remarks).color.toLowerCase();
+    }
+    return next;
+  }, [chartStatuses, chartColors, remarks]);
   const template = templates.find((t) => t.uuid === templateUuid) ?? templates.find((t) => t.isDefault) ?? templates[0] ?? null;
-  const problem = error ?? fieldErrors.sectionUuids ?? fieldErrors.templateUuid ?? fieldErrors.timeZone ?? null;
+  const problem = error ?? fieldErrors.sectionUuids ?? fieldErrors.templateUuid ?? fieldErrors.timeZone ?? fieldErrors.chartColors ?? null;
 
   const toggleSection = (uuid: string) => {
     setDownloaded(null);
@@ -232,6 +244,11 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
         includeDescriptions,
         includeCheckDetails,
         includeChart,
+        // Only send colours the user changed; the server already applies custom-remark colours.
+        chartColors:
+          includeChart && Object.keys(chartColors).length > 0
+            ? Object.fromEntries(Object.entries(chartColors).filter(([code]) => chartStatuses.includes(code)))
+            : undefined,
         templateUuid: template?.uuid,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
@@ -333,6 +350,35 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
                 <span className="text-sm text-ink">Progress chart</span>
               </li>
             </ul>
+            {includeChart && chartStatuses.length > 0 && (
+              <div className="mt-3">
+                <p className="mb-1.5 text-xs font-medium text-ink-muted">Chart colours</p>
+                <ul className="flex flex-wrap gap-x-4 gap-y-2">
+                  {chartStatuses.map((status) => {
+                    const meta = remarkMeta(status, remarks);
+                    const value = resolvedChartColors[status];
+                    return (
+                      <li key={status} className="flex items-center gap-2">
+                        <label className="flex items-center gap-2 text-sm text-ink">
+                          <input
+                            type="color"
+                            value={value}
+                            aria-label={`${meta.label} chart colour`}
+                            className="size-7 cursor-pointer rounded-md border border-line bg-surface p-0.5"
+                            onChange={(e) => {
+                              setDownloaded(null);
+                              const next = e.target.value.toLowerCase();
+                              setChartColors((prev) => ({ ...prev, [status]: next }));
+                            }}
+                          />
+                          <span className="max-w-[9rem] truncate">{meta.label}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
           </div>
           {templates.length > 1 && (
             <div className="min-w-[12rem]">
@@ -374,7 +420,7 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
               <>
                 {(scope.length > 0 || revisions.length === 0) && (
                   <>
-                    {includeChart && <ProgressChartPreview tasks={tasksIn(scope)} />}
+                    {includeChart && <ProgressChartPreview tasks={tasksIn(scope)} colors={resolvedChartColors} remarks={remarks} />}
                     {groupByPhaseName(scope, phases).map((group, index) => (
                       <DocTable
                         key={group.phase ?? `ungrouped-${index}`}
@@ -393,7 +439,7 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
                 {revisions.length > 0 && (
                   <section aria-label="Revisions" className="mt-10">
                     <h2 className="text-lg font-bold tracking-tight">Revisions</h2>
-                    {includeChart && <ProgressChartPreview tasks={tasksIn(revisions)} title="Revision progress" />}
+                    {includeChart && <ProgressChartPreview tasks={tasksIn(revisions)} title="Revision progress" colors={resolvedChartColors} remarks={remarks} />}
                     {revisions.map((revision) => {
                       const phase = revision.phaseUuid ? phases.find((p) => p.uuid === revision.phaseUuid)?.title : null;
                       const label = revisionAsOf(revision) ? revisionLabel(revision)! : revision.title;
@@ -422,4 +468,13 @@ export function ExportPreviewSheet({ project, sections, tasks, open, onClose }: 
       </div>
     </BottomSheet>
   );
+}
+
+/** Statuses present in the export selection, system remarks first then custom codes. */
+function statusesInUse(tasks: Pick<Task, "status">[]): string[] {
+  const counts = new Map<string, number>();
+  for (const task of tasks) counts.set(task.status, (counts.get(task.status) ?? 0) + 1);
+  const system = TASK_STATUSES.filter((status) => (counts.get(status) ?? 0) > 0);
+  const custom = [...counts.keys()].filter((status) => !(TASK_STATUSES as readonly string[]).includes(status)).sort();
+  return [...system, ...custom];
 }

@@ -196,12 +196,18 @@ function requireManage(project: Project): void {
   if (me.role !== "admin" && role !== "owner") throw new ApiError(403, "forbidden", "Only the project owner can manage members.");
 }
 
-function requireActivityOwner(project: Project): void {
+function requireActivityReader(project: Project): void {
   const me = requireUser();
-  if (project.owner.uuid === me.uuid) return;
+  if (me.role === "admin" || project.owner.uuid === me.uuid) return;
   const isMember = project.members.some((m) => m.user.uuid === me.uuid);
-  if (!isMember && me.role !== "admin") throw new ApiError(404, "not_found", "Project was not found.");
+  if (!isMember) throw new ApiError(404, "not_found", "Project was not found.");
   throw new ApiError(403, "forbidden", "Only the project owner can view the activity log.");
+}
+
+/** Live projects whose activity this user may read. Administrators see every live project. */
+function activityProjectScope(me: User): Set<string> {
+  if (me.role === "admin") return new Set(db.projects.map((p) => p.uuid));
+  return new Set(db.projects.filter((p) => p.owner.uuid === me.uuid).map((p) => p.uuid));
 }
 
 function requireTask(uuid: Uuid): Task {
@@ -566,9 +572,9 @@ export const mockApi: ScopeApi = {
   async listActivity(projectUuid) {
     await wait(140);
     const me = requireUser();
-    if (projectUuid) requireActivityOwner(requireProject(projectUuid));
-    const owned = new Set(db.projects.filter((p) => p.owner.uuid === me.uuid).map((p) => p.uuid));
-    const items = db.activities.filter((a) => (projectUuid ? a.projectUuid === projectUuid : owned.has(a.projectUuid)));
+    if (projectUuid) requireActivityReader(requireProject(projectUuid));
+    const scope = activityProjectScope(me);
+    const items = db.activities.filter((a) => (projectUuid ? a.projectUuid === projectUuid : scope.has(a.projectUuid)));
     return clone([...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
   },
 
@@ -599,13 +605,13 @@ export const mockApi: ScopeApi = {
   async listActivityPage(query) {
     await wait(140);
     const me = requireUser();
-    if (query.project) requireActivityOwner(requireProject(query.project));
-    const owned = new Set(db.projects.filter((p) => p.owner.uuid === me.uuid).map((p) => p.uuid));
+    if (query.project) requireActivityReader(requireProject(query.project));
+    const scope = activityProjectScope(me);
     const page = Math.max(1, query.page ?? 1);
     const perPage = Math.max(1, Math.min(100, query.perPage ?? 25));
     const actions = query.type && query.type !== "all" ? new Set<ActivityAction>(ACTIVITY_TYPE_ACTIONS[query.type]) : null;
     const items = db.activities
-      .filter((a) => (query.project ? a.projectUuid === query.project : owned.has(a.projectUuid)) && (!actions || actions.has(a.action)))
+      .filter((a) => (query.project ? a.projectUuid === query.project : scope.has(a.projectUuid)) && (!actions || actions.has(a.action)))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const total = items.length;
     return { items: clone(items.slice((page - 1) * perPage, page * perPage)), page, perPage, total, totalPages: Math.max(1, Math.ceil(total / perPage)) };

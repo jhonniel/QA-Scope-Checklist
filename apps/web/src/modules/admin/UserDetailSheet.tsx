@@ -12,7 +12,7 @@ import { SYSTEM_ROLE_LABEL } from "./adminLabels";
 
 const MIN_PASSWORD = 8;
 
-type Confirm = "disable" | "enable" | "approve" | "revoke" | "reset" | "promote" | "demote";
+type Confirm = "disable" | "enable" | "approve" | "revoke" | "reset" | "role";
 
 interface Props {
   user: AdminUser | null;
@@ -139,14 +139,16 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
   const onRoleChange = (next: SystemRole) => {
     if (next === user.role) return;
     setRole(next);
-    setConfirm(next === "admin" ? "promote" : "demote");
+    setConfirm("role");
   };
+
+  const roleNotice =
+    role === "admin" ? "an administrator" : role === "developer" ? "a developer" : "a regular user";
 
   const onConfirm = async () => {
     switch (confirm) {
-      case "promote":
-      case "demote": {
-        const ok = await act(async () => onUpdated(await api.adminUpdateUser(user.uuid, { role })), `${user.name} is now ${role === "admin" ? "an administrator" : "a regular user"}.`);
+      case "role": {
+        const ok = await act(async () => onUpdated(await api.adminUpdateUser(user.uuid, { role })), `${user.name} is now ${roleNotice}.`);
         if (!ok) setRole(user.role);
         break;
       }
@@ -212,6 +214,7 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
                 <ShieldCheck className="size-3" aria-hidden /> Admin
               </Badge>
             )}
+            {user.role === "developer" && <Badge tone="neutral">Developer</Badge>}
             {pending && <Badge tone="warning">Pending</Badge>}
             {disabled && <Badge tone="danger">Disabled</Badge>}
           </div>
@@ -305,8 +308,19 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
 
         <div className="mt-6 space-y-3">
           <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">System role</h3>
-          <Select value={role} onChange={(e) => onRoleChange(e.target.value as SystemRole)} disabled={isSelf || busy} aria-label="System role" hint={isSelf ? "You cannot change your own role." : "Administrators see every project and manage accounts."}>
+          <Select
+            value={role}
+            onChange={(e) => onRoleChange(e.target.value as SystemRole)}
+            disabled={isSelf || busy}
+            aria-label="System role"
+            hint={
+              isSelf
+                ? "You cannot change your own role."
+                : "Administrators manage accounts. Developers and Users work on projects they own or join."
+            }
+          >
             <option value="user">User</option>
+            <option value="developer">Developer</option>
             <option value="admin">Administrator</option>
           </Select>
         </div>
@@ -406,15 +420,23 @@ export function UserDetailSheet({ user, open, onClose, onUpdated, onChanged }: P
       </BottomSheet>
 
       <ConfirmDialog
-        open={confirm === "promote" || confirm === "demote"}
+        open={confirm === "role"}
         onClose={() => {
           setConfirm(null);
           setRole(user.role);
         }}
         onConfirm={onConfirm}
-        title={confirm === "promote" ? `Make ${user.name} an administrator?` : `Remove administrator rights from ${user.name}?`}
-        description={confirm === "promote" ? "Administrators can open every project, manage all accounts and change roles." : "They keep their projects and memberships but lose access to the administration area."}
-        confirmLabel={confirm === "promote" ? "Make administrator" : "Remove rights"}
+        title={`Change ${user.name}'s role to ${SYSTEM_ROLE_LABEL[role]}?`}
+        description={
+          role === "admin"
+            ? "Administrators can open every project, manage all accounts and change roles."
+            : user.role === "admin"
+              ? "They keep their projects and memberships but lose access to the administration area."
+              : role === "developer"
+                ? "Developers work on projects they own or join. They do not get the administration area."
+                : "They keep their projects and memberships as a regular user."
+        }
+        confirmLabel={`Make ${SYSTEM_ROLE_LABEL[role].toLowerCase()}`}
       />
       <ConfirmDialog
         open={confirm === "disable"}

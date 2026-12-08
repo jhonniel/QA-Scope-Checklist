@@ -66,7 +66,7 @@ const accountSeedSchema = z.object({
 async function seedAccount(db: Database, seed: AccountSeed, role: SystemRole, options: SeedAccountOptions): Promise<SeedAccountResult> {
   const log = options.log ?? (() => {});
   const input = parse(accountSeedSchema, seed);
-  const label = role === "admin" ? "administrator" : "user";
+  const label = role === "admin" ? "administrator" : role === "developer" ? "developer" : "user";
   const repos = repositories(db);
 
   const existing = await repos.users.findByEmail(input.email);
@@ -89,7 +89,7 @@ async function seedAccount(db: Database, seed: AccountSeed, role: SystemRole, op
       outcome,
       uuid: existing.uuid,
       email: existing.email,
-      role: existing.role === "admin" || role === "admin" ? "admin" : "user",
+      role: existing.role === "admin" || role === "admin" ? "admin" : existing.role === "developer" || role === "developer" ? "developer" : "user",
     };
   }
 

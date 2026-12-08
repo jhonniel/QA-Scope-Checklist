@@ -17,6 +17,7 @@ import { CreateProjectSheet } from "@/modules/projects/CreateProjectSheet";
 import { MembersCard } from "@/modules/collaboration/MembersCard";
 import { PendingInvitationsBanner } from "@/modules/collaboration/PendingInvitationsBanner";
 import { ActivityFeed } from "@/modules/collaboration/ActivityFeed";
+import { useProjectActivity } from "@/modules/collaboration/useProjectActivity";
 import { TaskRow } from "@/modules/checklist/TaskRow";
 import { useTaskSheet } from "@/modules/checklist/useTaskSheet";
 import { ExportPreviewSheet } from "@/modules/export/ExportPreviewSheet";
@@ -87,16 +88,14 @@ export function DashboardPage() {
 
 function ProjectBento({ project }: { project: Project }) {
   const loadProject = useAppStore((s) => s.loadProject);
-  const loadActivity = useAppStore((s) => s.loadActivity);
   const loadState = useAppStore(selectProjectLoadState(project.uuid));
   const tasks = useAppStore(selectTasksOrEmpty(project.uuid));
   const sections = useAppStore(selectSectionsOrEmpty(project.uuid));
-  const activities = useAppStore((s) => s.activities);
-  const activityState = useAppStore((s) => s.activityState);
   const toggleCheck = useAppStore((s) => s.toggleCheck);
   const currentUser = useAppStore((s) => s.currentUser);
   const canEdit = canEditProject(project, currentUser);
   const canViewActivity = canViewProjectActivity(project, currentUser);
+  const projectLog = useProjectActivity(project.uuid, canViewActivity);
   const { openTask, taskUuid } = useTaskSheet();
   const [exporting, setExporting] = useState(false);
 
@@ -106,8 +105,7 @@ function ProjectBento({ project }: { project: Project }) {
 
   useEffect(() => {
     void loadProject(project.uuid);
-    if (canViewActivity) void loadActivity();
-  }, [project.uuid, loadProject, loadActivity, canViewActivity]);
+  }, [project.uuid, loadProject]);
 
   const ready = loadState === "ready";
   const { stats } = project;
@@ -121,7 +119,6 @@ function ProjectBento({ project }: { project: Project }) {
     [tasks],
   );
 
-  const projectActivity = useMemo(() => activities.filter((a) => a.projectUuid === project.uuid), [activities, project.uuid]);
   const sectionTitles = useMemo(() => new Map(sections.map((s) => [s.uuid, s.title])), [sections]);
   const deadlineOverdue = project.status === "active" && isOverdue(project.deadline);
 
@@ -232,7 +229,7 @@ function ProjectBento({ project }: { project: Project }) {
               </Link>
             }
           >
-            <ActivityFeed activities={projectActivity} loading={activityState !== "ready"} compact limit={6} emptyText="No activity in this project yet." />
+            <ActivityFeed activities={projectLog.items} loading={projectLog.loading} compact limit={6} emptyText="No activity in this project yet." />
           </BentoCard>
         )}
 

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { RESOLVED_TASK_STATUSES, TASK_STATUSES, type Task } from "@scope/contracts";
+import { RESOLVED_TASK_STATUSES, TASK_STATUSES, type Task, type TaskRemarkOption } from "@scope/contracts";
 import { remarkMeta } from "@/lib/taskStatus";
 
 interface Slice {
@@ -23,9 +23,23 @@ const PAD = 18;
  * order, with callout labels (name + percent) and leader lines. Mirrors the
  * PNG the API embeds in the DOCX.
  */
-export function ProgressChartPreview({ tasks, title = "Progress" }: { tasks: Pick<Task, "status">[]; title?: string }) {
+export function ProgressChartPreview({
+  tasks,
+  title = "Progress",
+  colors,
+  remarks,
+}: {
+  tasks: Pick<Task, "status">[];
+  title?: string;
+  /** Optional `#rrggbb` overrides keyed by status/remark code. */
+  colors?: Record<string, string>;
+  /** Built-in + admin-created remarks so custom slices keep their label and colour. */
+  remarks?: TaskRemarkOption[] | null;
+}) {
   const { total, resolved, percent, slices } = useMemo(() => summarise(tasks), [tasks]);
   const labels = useMemo(() => placeLabels(slices), [slices]);
+  const metaOf = (status: string) => remarkMeta(status, remarks);
+  const fill = (status: string) => colors?.[status] ?? metaOf(status).color;
   if (total === 0) return null;
 
   return (
@@ -38,15 +52,15 @@ export function ProgressChartPreview({ tasks, title = "Progress" }: { tasks: Pic
           · {resolved} resolved of {total} items
         </span>
       </p>
-      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="mx-auto mt-2 w-full max-w-[32rem]" role="img" aria-label={slices.map((s) => `${remarkMeta(s.status).label} ${formatPercent(s.percent)}`).join(", ")}>
+      <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="mx-auto mt-2 w-full max-w-[32rem]" role="img" aria-label={slices.map((s) => `${metaOf(s.status).label} ${formatPercent(s.percent)}`).join(", ")}>
         {slices.length === 1 ? (
-          <circle cx={CX} cy={CY} r={RADIUS} fill={remarkMeta(slices[0].status).color} />
+          <circle cx={CX} cy={CY} r={RADIUS} fill={fill(slices[0].status)} />
         ) : (
-          arcs(slices).map((a) => <path key={a.status} d={a.d} fill={remarkMeta(a.status).color} />)
+          arcs(slices).map((a) => <path key={a.status} d={a.d} fill={fill(a.status)} />)
         )}
         {labels.map((p) => {
           const slice = slices[p.index];
-          const meta = remarkMeta(slice.status);
+          const meta = metaOf(slice.status);
           const anchor = p.side === "left" ? "end" : "start";
           return (
             <g key={slice.status}>

@@ -99,6 +99,11 @@ export class ExportService {
       definition.chart.colors[remark.code] = remark.color.replace(/^#/, "").toUpperCase();
       definition.statusColors[remark.code] = { fill: "EDEDF0", text: remark.color.replace(/^#/, "").toUpperCase() };
     }
+    if (input.chartColors) {
+      for (const [code, hex] of Object.entries(input.chartColors)) {
+        definition.chart.colors[code] = hex.replace(/^#/, "").toUpperCase();
+      }
+    }
     const file = await this.generator.generate(doc, definition);
     const fileName = documentFileName(doc, file.extension);
     const taskCount = countItems(doc);

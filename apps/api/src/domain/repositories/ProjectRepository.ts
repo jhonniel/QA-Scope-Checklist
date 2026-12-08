@@ -36,7 +36,7 @@ export class ProjectRepository {
     );
   }
 
-  /** Live projects this user owns — the only ones whose activity log they may read. */
+  /** Live projects this user owns. Administrators read every project's activity instead. */
   listOwned(userId: number): Promise<ProjectRow[]> {
     return this.db.query<ProjectRow>(`${PROJECT_SELECT} WHERE p.deleted_at IS NULL AND p.owner_id = ? ORDER BY p.updated_at DESC`, [userId]);
   }

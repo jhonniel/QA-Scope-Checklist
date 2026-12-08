@@ -2,7 +2,7 @@ import type { RegisterResult, User } from "@scope/contracts";
 import type { Database } from "../../db/database.ts";
 import { signInBlockError, signInBlockReason } from "../accountAccess.ts";
 import { ConflictError, DomainError, TooManyRequestsError, UnauthorizedError, ValidationError } from "../errors.ts";
-import { toUser, type Actor, type UserRow } from "../models.ts";
+import { normalizeSystemRole, toUser, type Actor, type UserRow } from "../models.ts";
 import { repositories } from "../repositories/index.ts";
 import { passwordResetMail } from "../mail/templates.ts";
 import type { MailService } from "./MailService.ts";
@@ -123,7 +123,7 @@ export class AuthService {
     if (Date.now() - lastSeen > 5 * 60_000) await sessions.touch(session.id, this.expiry());
     return {
       sessionId: session.id,
-      actor: { id: session.user.id, uuid: session.user.uuid, role: session.user.role === "admin" ? "admin" : "user" },
+      actor: { id: session.user.id, uuid: session.user.uuid, role: normalizeSystemRole(session.user.role) },
       user: toUser(session.user),
     };
   }

@@ -35,7 +35,7 @@ export class UserRepository {
     return this.db.query<UserRow>(`SELECT ${COLUMNS} FROM users WHERE clerk_user_id IS NULL AND deleted_at IS NULL ORDER BY id`);
   }
 
-  async create(input: { name: string; email: string; passwordHash: string; role?: "admin" | "user"; uuid?: string; createdAt?: string; clerkUserId?: string | null; approved?: boolean }): Promise<UserRow> {
+  async create(input: { name: string; email: string; passwordHash: string; role?: SystemRole; uuid?: string; createdAt?: string; clerkUserId?: string | null; approved?: boolean }): Promise<UserRow> {
     const now = input.createdAt ?? nowSql();
     const uuid = input.uuid ?? randomUUID();
     const approvedAt = input.approved === false ? null : now;

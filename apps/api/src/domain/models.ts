@@ -129,12 +129,16 @@ export interface Actor {
   role: SystemRole;
 }
 
+export function normalizeSystemRole(role: string): SystemRole {
+  return role === "admin" || role === "developer" ? role : "user";
+}
+
 export function toUser(row: UserRow): User {
   return {
     uuid: row.uuid,
     name: row.name,
     email: row.email,
-    role: row.role === "admin" ? "admin" : "user",
+    role: normalizeSystemRole(row.role),
     avatarUrl: row.avatar_url,
     agency: row.agency?.trim() || null,
     office: row.office?.trim() || null,

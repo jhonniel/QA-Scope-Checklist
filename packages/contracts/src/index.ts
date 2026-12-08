@@ -30,7 +30,12 @@ export type IsoDate = string;
 // Users & roles
 // ---------------------------------------------------------------------------
 
-export type SystemRole = "admin" | "user";
+export const SYSTEM_ROLES = ["admin", "developer", "user"] as const;
+export type SystemRole = (typeof SYSTEM_ROLES)[number];
+
+export function isSystemRole(value: string): value is SystemRole {
+  return (SYSTEM_ROLES as readonly string[]).includes(value);
+}
 
 export interface User {
   uuid: Uuid;
@@ -716,6 +721,11 @@ export interface CreateExportInput {
   includeSignature?: boolean;
   /** Progress pie chart with the status breakdown of the exported items (default true). */
   includeChart?: boolean;
+  /**
+   * Optional pie slice colours keyed by remark/status code (`#rrggbb`).
+   * Overrides the template (and custom-remark) colours for this export only.
+   */
+  chartColors?: Record<string, string>;
   /** Defaults to the default template. */
   templateUuid?: Uuid;
   /** IANA zone used to print "checked at" timestamps, e.g. "Asia/Manila". */

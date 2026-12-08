@@ -141,6 +141,13 @@ describe("administration", () => {
     assert.equal((await maya.patch(`/admin/users/${USERS.daniel.uuid}`, { role: "user" })).status, 200);
     assert.equal((await daniel.get("/admin/stats")).status, 403);
 
+    const asDeveloper = data(await maya.patch(`/admin/users/${USERS.jonas.uuid}`, { role: "developer" }));
+    assert.equal(asDeveloper.role, "developer");
+    assert.equal(data(await maya.get("/admin/users?role=developer"))[0].uuid, USERS.jonas.uuid);
+    const jonas = await server.client("jonas");
+    assert.equal((await jonas.get("/admin/stats")).status, 403, "developers do not get the admin area");
+    assert.equal(data(await maya.patch(`/admin/users/${USERS.jonas.uuid}`, { role: "user" })).role, "user");
+
     const audit = data(await maya.get("/admin/audit?perPage=50"));
     const changes = audit.filter((a: any) => a.action === "user.role_changed" && a.targetUuid === USERS.daniel.uuid).map((a: any) => a.meta);
     assert.deepEqual(changes, [
@@ -227,7 +234,8 @@ describe("administration", () => {
     assert.ok(data(await priya.get("/projects")).some((p: any) => p.uuid === PROJECTS.legacy), "owner sees it again");
     const activity = data(await priya.get(`/activity?project=${PROJECTS.legacy}&type=project&page=1&perPage=5`));
     assert.ok(activity.some((a: any) => a.action === "project.restored"));
-    assert.equal((await maya.get(`/activity?project=${PROJECTS.legacy}&page=1`)).status, 403, "admins cannot read another owner's log");
+    const adminLog = data(await maya.get(`/activity?project=${PROJECTS.legacy}&page=1&type=project`));
+    assert.ok(adminLog.some((a: any) => a.action === "project.restored"), "admins can read another owner's log");
     assert.equal((await maya.post(`/admin/projects/${PROJECTS.legacy}/restore`)).status, 409);
     assert.equal((await maya.post(`/admin/projects/${UNKNOWN_UUID}/restore`)).status, 404);
   });

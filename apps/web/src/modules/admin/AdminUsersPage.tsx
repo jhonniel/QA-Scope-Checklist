@@ -12,7 +12,7 @@ import { useDebouncedValue, useListParams, usePagedQuery } from "./usePagedQuery
 
 const PER_PAGE = 25;
 const FILTERS = ["role", "status"] as const;
-const isRole = (v: string): v is AdminUserRoleFilter => v === "admin" || v === "user";
+const isRole = (v: string): v is AdminUserRoleFilter => v === "admin" || v === "developer" || v === "user";
 const isStatus = (v: string): v is AdminUserStatusFilter => v === "active" || v === "pending" || v === "disabled";
 
 /** Directory of every account with server-side search, filters and paging. */
@@ -56,6 +56,7 @@ export function AdminUsersPage() {
           <Select aria-label="Filter by role" value={role} onChange={(e) => update({ role: e.target.value })} wrapperClassName="w-36 shrink-0">
             <option value="all">All roles</option>
             <option value="admin">Administrators</option>
+            <option value="developer">Developers</option>
             <option value="user">Users</option>
           </Select>
         </div>
@@ -105,6 +106,7 @@ export function AdminUsersPage() {
                             <ShieldCheck className="size-3" aria-hidden /> Admin
                           </Badge>
                         )}
+                        {u.role === "developer" && <Badge tone="neutral">Developer</Badge>}
                         {!u.approvedAt && !u.disabledAt && <Badge tone="warning">Pending</Badge>}
                         {u.disabledAt && <Badge tone="danger">Disabled</Badge>}
                       </span>

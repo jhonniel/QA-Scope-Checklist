@@ -633,6 +633,18 @@ describe("export progress chart", () => {
     assert.deepEqual(statusBreakdown(items([])), { total: 0, resolved: 0, percent: 0, slices: [] });
   });
 
+  it("puts admin-created remarks after the built-in statuses", () => {
+    const summary = statusBreakdown(items(["done", "c_waiting_on_lgu", "for_qa", "c_waiting_on_lgu"]));
+    assert.deepEqual(
+      summary.slices.map((s) => [s.status, s.count]),
+      [
+        ["for_qa", 1],
+        ["done", 1],
+        ["c_waiting_on_lgu", 2],
+      ],
+    );
+  });
+
   it("renders a valid PNG with anti-aliased slices in the requested colours", () => {
     const size = 64;
     const png = renderPieChartPng([{ value: 3, color: "34A853" }, { value: 1, color: "F08C2E" }], { size });

@@ -1,6 +1,6 @@
 import type { Database } from "../../db/database.ts";
 import { signInBlockReason } from "../accountAccess.ts";
-import { toUser, type UserRow } from "../models.ts";
+import { normalizeSystemRole, toUser, type UserRow } from "../models.ts";
 import { repositories } from "../repositories/index.ts";
 import type { RequestMeta, ResolvedSession } from "./AuthService.ts";
 import type { ClerkDirectory } from "./ClerkDirectory.ts";
@@ -109,7 +109,7 @@ export class ClerkAuthService {
   private static context(sessionId: number, user: UserRow): ResolvedSession {
     return {
       sessionId,
-      actor: { id: user.id, uuid: user.uuid, role: user.role === "admin" ? "admin" : "user" },
+      actor: { id: user.id, uuid: user.uuid, role: normalizeSystemRole(user.role) },
       user: toUser(user),
     };
   }

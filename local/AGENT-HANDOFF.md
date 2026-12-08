@@ -4,19 +4,19 @@ Short current-state brief for the next agent. No secrets.
 
 ## Status
 
-In progress — favicon added locally, not deployed
+Idle — local `npm run dev` running (api :4000, web :5173)
 
 ## Last updated
 
-2026-12-07
+2026-12-08
 
 ## Where we left off
 
-Browser tab icon matches the sidebar mark (indigo rounded square + white check). Files: `apps/web/public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, linked from `apps/web/index.html`. Needs a web build + deploy before production shows it.
+Local stack is up. Undeployed work still in the tree: export chart colours + custom remarks on pie, Developer system role, admin project activity access, favicon.
 
 ## Do next / Continue from here
 
-- Ship favicon when asked (web build; API restart not required).
+- Ship when asked: API + web build/deploy.
 - Confirm Resend domain `iscope.com` / `noreply@iscope.com` is verified.
 - Rotate the Resend key (it was pasted in chat).
 - Do not `db:fresh`.
@@ -27,16 +27,15 @@ _None._
 
 ## Last issue fixed
 
-Task activity GET 500 on Postgres: coerce JSONB `meta` via `CONCAT('', a.meta)` before `LIKE`. Favicon added after that (not deployed).
+Custom remarks show on the export progress chart (label + colour), not only built-in statuses.
 
 ## Key context
 
 | Item | Value |
 |------|--------|
-| Fix | `apps/api/src/domain/repositories/ActivityRepository.ts` `listForTask` |
-| Commit | `163f6ee` |
-| PM2 | `qa-scope-api` in `laradock-workspace-1`; CLI `/home/laradock/.nvm/versions/node/v22.3.0/bin/pm2`; `PM2_HOME=/root/.pm2` |
-| Host path | `/home/QA-Scope-Checklist` (= container `/var/www/QA-Scope-Checklist`) |
+| Chart colours | `CreateExportInput.chartColors` + ExportPreviewSheet pickers |
+| Roles | `admin` \| `developer` \| `user` |
+| PM2 | `qa-scope-api` in `laradock-workspace-1` |
 
 ## Session scratch
 
@@ -44,8 +43,8 @@ _None._
 
 ## Recent handoff history
 
-- 2026-12-07: Favicon (sidebar check mark) added locally.
+- 2026-12-07: Export chart colour pickers.
+- 2026-12-07: System role Developer.
+- 2026-12-07: Admins can read every project's activity log (local).
+- 2026-12-07: Favicon added locally.
 - 2026-12-07: Task activity log Postgres JSONB LIKE fix deployed.
-- 2026-12-07: HTML mail templates + activity notifications.
-- 2026-12-07: Resend outbound mail.
-- 2026-12-07: Module Page reuse across tasks in a project.

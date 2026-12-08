@@ -1,6 +1,10 @@
 import type { AdminAuditAction, AdminAuditEntry, SystemRole } from "@scope/contracts";
 
-export const SYSTEM_ROLE_LABEL: Record<SystemRole, string> = { admin: "Administrator", user: "User" };
+export const SYSTEM_ROLE_LABEL: Record<SystemRole, string> = {
+  admin: "Administrator",
+  developer: "Developer",
+  user: "User",
+};
 
 const AUDIT_VERB: Record<AdminAuditAction, string> = {
   "user.updated": "updated the account of",

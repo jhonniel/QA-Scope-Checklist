@@ -22,7 +22,7 @@ interface SeedUser {
   key: "maya" | "daniel" | "priya" | "jonas";
   name: string;
   email: string;
-  role: "admin" | "user";
+  role: "admin" | "developer" | "user";
 }
 
 const USERS: SeedUser[] = [

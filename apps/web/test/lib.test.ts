@@ -244,7 +244,7 @@ describe("permissions", () => {
     assert.equal(canViewProjectActivity(project, editor), false);
     assert.equal(canViewProjectActivity(project, client), false);
     assert.equal(canViewProjectActivity(project, viewer), false);
-    assert.equal(canViewProjectActivity(project, admin), false);
+    assert.equal(canViewProjectActivity(project, admin), true);
 
     assert.equal(canLeaveProject(project, owner), false);
     assert.equal(canLeaveProject(project, editor), true);

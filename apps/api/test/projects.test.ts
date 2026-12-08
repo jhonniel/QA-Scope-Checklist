@@ -374,7 +374,8 @@ describe("projects and checklists", () => {
     assert.equal((await jonas.get(`/activity?project=${PROJECTS.portal}&page=1`)).status, 403, "viewers cannot read the activity log");
     assert.equal(errorCode(await jonas.get(`/activity?project=${PROJECTS.portal}&page=1`)), "forbidden");
     assert.equal((await priya.get(`/activity?project=${PROJECTS.portal}&page=1`)).status, 403, "editors cannot read the activity log");
-    assert.equal((await maya.get(`/activity?project=${PROJECTS.portal}&page=1`)).status, 403, "admins cannot read another owner's log");
+    const adminLog = data(await maya.get(`/activity?project=${PROJECTS.portal}&page=1`));
+    assert.ok(adminLog.length >= 1, "admins can read another owner's log");
   });
 
   it("stores free-form Module Page tags with colour", async () => {

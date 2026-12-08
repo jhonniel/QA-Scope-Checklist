@@ -152,6 +152,24 @@ describe("export", () => {
     assert.equal(mediaFiles(Buffer.from(onlyRevision.raw)).length, 2, "logo and the revision chart only");
   });
 
+  it("puts admin-created remarks on the progress chart with their label", async () => {
+    const maya = await server.client("maya");
+    const created = data(await maya.post("/admin/task-remarks", { label: "Chart Slice Remark", color: "#a855f7" }));
+    const project = data(await daniel.post("/projects", { name: "Custom Remark Chart" }));
+    const [section] = data(await daniel.get(`/projects/${project.uuid}/sections`));
+    const task = data(await daniel.post(`/projects/${project.uuid}/tasks`, { sectionUuid: section.uuid, title: "Waiting item" }));
+    data(await daniel.patch(`/tasks/${task.uuid}`, { status: created.code }));
+
+    const exported = await daniel.post(`/projects/${project.uuid}/exports`, { includeChart: true });
+    assert.equal(exported.status, 200);
+    const xml = zipEntry(Buffer.from(exported.raw), "word/document.xml");
+    assert.ok(xml.includes("Chart Slice Remark"), "custom remark label is on the progress chart");
+    assert.equal(mediaFiles(Buffer.from(exported.raw)).length, 2, "logo and progress chart");
+
+    data(await daniel.patch(`/tasks/${task.uuid}`, { status: "for_qa" }));
+    assert.equal((await maya.delete(`/admin/task-remarks/${created.uuid}`)).status, 200);
+  });
+
   it("can leave the name and date off ticked boxes", async () => {
     const r = await daniel.post(`/projects/${PROJECTS.portal}/exports`, { includeCheckDetails: false });
     assert.equal(r.status, 200);
@@ -168,6 +186,8 @@ describe("export", () => {
     assert.equal((await daniel.post(`/projects/${PROJECTS.portal}/exports`, { timeZone: "Mars/Olympus" })).status, 422);
     assert.equal((await daniel.post(`/projects/${PROJECTS.portal}/exports`, { templateUuid: UNKNOWN_UUID })).status, 422);
     assert.equal((await daniel.post(`/projects/${PROJECTS.portal}/exports`, { surprise: true })).status, 422);
+    assert.equal((await daniel.post(`/projects/${PROJECTS.portal}/exports`, { chartColors: { done: "green" } })).status, 422, "chart colours must be #rrggbb");
+    assert.equal((await daniel.post(`/projects/${PROJECTS.portal}/exports`, { chartColors: { done: "#00aa55" } })).status, 200, "custom chart colours are accepted");
     assert.equal(unknownSection.headers.get("content-type")?.includes("application/json"), true, "errors keep the JSON envelope");
   });
 

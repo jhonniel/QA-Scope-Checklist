@@ -34,8 +34,10 @@ export function canManageMembers(project: Project | null | undefined, user: User
   return user.role === "admin" || memberRole(project, user) === "owner";
 }
 
-/** The activity log is owner-only — editors, clients and viewers cannot read it. */
+/** Owners and administrators may read a project's activity log. Editors, clients and viewers cannot. */
 export function canViewProjectActivity(project: Project | null | undefined, user: User | null | undefined): boolean {
+  if (!project || !user) return false;
+  if (user.role === "admin") return true;
   return memberRole(project, user) === "owner";
 }
 

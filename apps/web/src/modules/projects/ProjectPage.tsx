@@ -28,6 +28,7 @@ import { TaskFilterBar } from "@/modules/checklist/TaskFilterBar";
 import { useTaskFilter } from "@/modules/checklist/useTaskFilter";
 import { useTaskSheet } from "@/modules/checklist/useTaskSheet";
 import { ActivityFeed } from "@/modules/collaboration/ActivityFeed";
+import { useProjectActivity } from "@/modules/collaboration/useProjectActivity";
 import { ManageMembersSheet } from "@/modules/collaboration/ManageMembersSheet";
 import { ExportPreviewSheet } from "@/modules/export/ExportPreviewSheet";
 import { useFormSubmit } from "@/modules/auth/useFormSubmit";
@@ -43,9 +44,6 @@ export function ProjectPage() {
   const phases = useAppStore(selectPhasesOrEmpty(projectUuid));
   const tasks = useAppStore(selectTasksOrEmpty(projectUuid));
   const loadProject = useAppStore((s) => s.loadProject);
-  const loadActivity = useAppStore((s) => s.loadActivity);
-  const activities = useAppStore((s) => s.activities);
-  const activityState = useAppStore((s) => s.activityState);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const toggleCheck = useAppStore((s) => s.toggleCheck);
   const bulkSetTaskStatus = useAppStore((s) => s.bulkSetTaskStatus);
@@ -87,8 +85,7 @@ export function ProjectPage() {
     if (!projectUuid) return;
     setActiveProject(projectUuid);
     void loadProject(projectUuid);
-    void loadActivity();
-  }, [projectUuid, loadProject, loadActivity, setActiveProject]);
+  }, [projectUuid, loadProject, setActiveProject]);
 
   const tasksBySection = useMemo(() => {
     const map = new Map<string, Task[]>();
@@ -109,7 +106,6 @@ export function ProjectPage() {
   }, [sections, tasks]);
 
   const groups = useMemo(() => groupSectionsByPhase(sections, phases), [sections, phases]);
-  const projectActivity = useMemo(() => activities.filter((a) => a.projectUuid === projectUuid), [activities, projectUuid]);
 
   const moveSection = (groupIndex: number, index: number, delta: -1 | 1) => {
     const copies = groups.map((group) => ({ ...group, sections: [...group.sections] }));
@@ -187,6 +183,9 @@ export function ProjectPage() {
     resetAddSection();
   };
 
+  const canViewActivity = canViewProjectActivity(project, currentUser);
+  const projectLog = useProjectActivity(project?.uuid, canViewActivity);
+
   if (bootState === "ready" && !project) {
     return (
       <div className="mx-auto w-full max-w-5xl px-4 py-10 lg:px-8">
@@ -208,7 +207,6 @@ export function ProjectPage() {
   const canEdit = canEditProject(project, currentUser);
   const canShare = canShareProject(project, currentUser);
   const canManage = canManageMembers(project, currentUser);
-  const canViewActivity = canViewProjectActivity(project, currentUser);
   const deadlineOverdue = !!project && project.status === "active" && isOverdue(project.deadline);
   const addSectionForm = {
     title: sectionTitle,
@@ -523,7 +521,7 @@ export function ProjectPage() {
               open={activityOpen}
               onClose={() => setActivityOpen(false)}
               title="Activity log"
-              description="Every change on this project. Only you can see this as the owner."
+              description={currentUser?.role === "admin" ? "Every change on this project." : "Every change on this project. Only you can see this as the owner."}
               snapPoints={[0.72, 0.94]}
               desktop="panel"
               desktopWidthClassName="max-w-md"
@@ -533,7 +531,7 @@ export function ProjectPage() {
                 </Link>
               }
             >
-              <ActivityFeed activities={projectActivity} loading={activityState !== "ready"} compact limit={40} emptyText="No activity yet." />
+              <ActivityFeed activities={projectLog.items} loading={projectLog.loading} compact limit={40} emptyText="No activity yet." />
             </BottomSheet>
           )}
           <ConfirmDialog
